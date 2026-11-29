@@ -9,8 +9,8 @@ const upload = require('../middleware/uploadMiddleware');
 router.get('/', leaderController.getLeaders);
 
 // Admin Routes
-router.post('/', authenticate, isAdmin, upload.single('image'), leaderController.createLeader);
-router.put('/:id', authenticate, isAdmin, upload.single('image'), leaderController.updateLeader);
+router.post('/', authenticate, isAdmin, upload.single('image'), upload.checkUploadedFiles, leaderController.createLeader);
+router.put('/:id', authenticate, isAdmin, upload.single('image'), upload.checkUploadedFiles, leaderController.updateLeader);
 router.delete('/:id', authenticate, isAdmin, leaderController.deleteLeader);
 
 module.exports = router;

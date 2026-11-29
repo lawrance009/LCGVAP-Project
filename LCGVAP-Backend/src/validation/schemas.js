@@ -19,7 +19,7 @@ const { z } = require('zod');
 
 // ── SHARED ────────────────────────────────────────────────────
 const emailSchema = z.string().email('Invalid email address').toLowerCase().trim();
-const passwordSchema = z.string().min(8, 'Password must be at least 8 characters');
+const passwordSchema = z.string().min(12, 'Password must be at least 12 characters').max(128, 'Password must be at most 128 characters');
 
 // ── AUTH ──────────────────────────────────────────────────────
 const requestOtpSchema = z.object({

@@ -136,7 +136,7 @@ const TrustPillars = () => {
         <h2 id="trust-title" className="max-w-2xl font-display text-heading font-semibold text-balance text-ink sm:text-headline">
           What the register protects
         </h2>
-        <ul ref={ref} className="mt-12 grid gap-10 md:grid-cols-3 md:gap-8">
+        <ul ref={ref} data-no-reveal className="mt-12 grid gap-10 md:grid-cols-3 md:gap-8">
           {trustPillars.map((pillar, index) => {
             const Icon = pillar.icon;
             return (

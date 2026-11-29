@@ -11,6 +11,7 @@
  */
 
 const degreeModel = require('../models/degreeModel');
+const userModel = require('../models/userModel');
 const universityModel = require('../models/universityModel');
 const { validateMagicBytes } = require('../middleware/uploadMiddleware');
 const fs = require('fs');
@@ -186,6 +187,23 @@ const getPendingDegrees = async (req, res, next) => {
 };
 
 // ---------------------------------------------------------------
+// GET /degrees?status=pending|verified|rejected  (Admin)
+// One review list per status plus the count for every status.
+// ---------------------------------------------------------------
+const getAdminDegrees = async (req, res, next) => {
+  try {
+    const status = typeof req.query.status === 'string' ? req.query.status : 'pending';
+    const [degrees, counts] = await Promise.all([
+      degreeModel.getDegreesForAdmin(status),
+      degreeModel.countDegreesByStatus(),
+    ]);
+    res.json({ status, degrees, counts });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ---------------------------------------------------------------
 // PUT /degrees/:degreeId/verify  (Admin)
 // Verify a degree and auto-award its badge.
 // ---------------------------------------------------------------
@@ -222,6 +240,7 @@ const verifyDegree = async (req, res, next) => {
       return res.status(409).json({ error: 'Degree is no longer pending verification.' });
     }
 
+    await userModel.logAuditEvent(adminId, 'VERIFY_DEGREE', existing.user_id, `${existing.degree_type} degree verified`, req.ip);
     res.json({
       message: 'Degree verified and badge awarded',
       degree:  result.degree,
@@ -249,9 +268,17 @@ const rejectDegree = async (req, res, next) => {
     const degree = await degreeModel.rejectDegree(degreeId, adminId, reason);
 
     if (!degree) {
-      return res.status(404).json({ error: 'Degree not found' });
+      // Only pending degrees can be rejected; say why this one could not be.
+      const existing = await degreeModel.getDegreeById(degreeId);
+      if (!existing) return res.status(404).json({ error: 'Degree not found' });
+      return res.status(409).json({
+        error: existing.is_verified
+          ? 'This degree is already verified and cannot be rejected.'
+          : 'This degree has already been rejected.',
+      });
     }
 
+    await userModel.logAuditEvent(adminId, 'REJECT_DEGREE', degree.user_id, `${degree.degree_type} degree rejected: ${reason}`, req.ip);
     res.json({ message: 'Degree rejected', degree });
   } catch (error) {
     next(error);
@@ -275,7 +302,9 @@ const getPublicUserDegrees = async (req, res, next) => {
     const degrees = await degreeModel.getDegreesByUserId(userId);
 
     // Only expose verified degrees publicly
-    const publicDegrees = degrees.filter(d => d.is_verified);
+    const publicDegrees = degrees
+      .filter(d => d.is_verified)
+      .map(({ degree_file, rejection_reason, ...rest }) => rest); // private details stay private
 
     const verifiedTypes    = publicDegrees.map(d => d.degree_type);
     const isPremiumVeteran = degreeModel.computeIsPremiumVeteran(verifiedTypes);
@@ -287,6 +316,7 @@ const getPublicUserDegrees = async (req, res, next) => {
 };
 
 module.exports = {
+  getAdminDegrees,
   getMyDegrees,
   addDegree,
   updateDegree,

@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const logger = require('../utils/logger');
 
 /**
  * Find a user by email
@@ -65,7 +66,8 @@ const findAdminByEmail = async (email) => {
 /**
  * Increment failed login counter; lock account for 30 min after 5 attempts
  */
-const incrementAdminLoginAttempts = async (email) => {
+// Keyed by id, not the typed email: a case change ("ADMIN@...") must not dodge the lockout.
+const incrementAdminLoginAttempts = async (userId) => {
   await db.query(`
     UPDATE users
     SET
@@ -75,17 +77,17 @@ const incrementAdminLoginAttempts = async (email) => {
                          THEN NOW() + INTERVAL '30 minutes'
                          ELSE locked_until
                        END
-    WHERE email = $1
-  `, [email]);
+    WHERE id = $1
+  `, [userId]);
 };
 
 /**
  * Reset failed login counter on successful login
  */
-const resetAdminLoginAttempts = async (email) => {
+const resetAdminLoginAttempts = async (userId) => {
   await db.query(
-    "UPDATE users SET login_attempts = 0, locked_until = NULL WHERE email = $1",
-    [email]
+    "UPDATE users SET login_attempts = 0, locked_until = NULL WHERE id = $1",
+    [userId]
   );
 };
 
@@ -217,74 +219,58 @@ const updateGraduateAdmin = async (userId, data) => {
 };
 
 /**
+ * Shared WHERE clause for the public directory list and its count, so the
+ * two can never drift apart. Only parameter placeholders are interpolated.
+ */
+const buildDirectoryFilter = ({ search, university_id, department_id } = {}) => {
+  const conditions = ["u.is_verified = TRUE", "u.role = 'graduate'", 'u.archived_at IS NULL'];
+  const values = [];
+
+  if (search) {
+    values.push(`%${search}%`);
+    const p = `$${values.length}`;
+    // "first last" and "last first" also cover a match on either name alone.
+    conditions.push(
+      `(CONCAT_WS(' ', u.first_name, u.last_name) ILIKE ${p} OR CONCAT_WS(' ', u.last_name, u.first_name) ILIKE ${p})`
+    );
+  }
+  if (university_id) {
+    values.push(university_id);
+    conditions.push(`u.university_id = $${values.length}`);
+  }
+  if (department_id) {
+    values.push(department_id);
+    conditions.push(`u.department_id = $${values.length}`);
+  }
+
+  return { where: conditions.join(' AND '), values };
+};
+
+/**
  * Find all verified users with optional filters
  * Used in: Public Directory
  */
 const findAllVerifiedUsers = async (filters = {}) => {
-  const { search, university_id, department_id, limit = 10, offset = 0 } = filters;
+  const { limit = 10, offset = 0 } = filters;
+  const { where, values } = buildDirectoryFilter(filters);
 
-  let query = `
-    SELECT 
+  // Verified degree types and the premium flag are attached by the controller
+  // from one batched degrees query, so they are not computed per row here.
+  const query = `
+    SELECT
       u.id, u.first_name, u.last_name, u.degree_type, u.profile_photo, u.bio,
-      uni.name as university_name, 
-      dept.name as department_name,
-      u.created_at,
-      COALESCE(
-        (
-          SELECT array_agg(DISTINCT d.degree_type ORDER BY d.degree_type)
-          FROM degrees d
-          WHERE d.user_id = u.id AND d.is_verified = TRUE
-        ),
-        ARRAY[]::varchar[]
-      ) AS verified_degree_types,
-      (
-        EXISTS (
-          SELECT 1 FROM degrees d
-          WHERE d.user_id = u.id AND d.is_verified = TRUE AND d.degree_type = 'BACHELOR'
-        )
-        AND EXISTS (
-          SELECT 1 FROM degrees d
-          WHERE d.user_id = u.id AND d.is_verified = TRUE AND d.degree_type = 'MASTER'
-        )
-      ) AS is_premium_veteran
+      uni.name AS university_name,
+      dept.name AS department_name,
+      u.created_at
     FROM users u
     LEFT JOIN universities uni ON u.university_id = uni.id
     LEFT JOIN departments dept ON u.department_id = dept.id
-    WHERE u.is_verified = TRUE AND u.role = 'graduate' AND u.archived_at IS NULL
+    WHERE ${where}
+    ORDER BY u.created_at DESC
+    LIMIT $${values.length + 1} OFFSET $${values.length + 2}
   `;
 
-  const values = [];
-  let paramCount = 1;
-
-  if (search) {
-    query += `
-      AND (
-        u.first_name ILIKE $${paramCount}
-        OR u.last_name ILIKE $${paramCount}
-        OR CONCAT_WS(' ', u.first_name, u.last_name) ILIKE $${paramCount}
-        OR CONCAT_WS(' ', u.last_name, u.first_name) ILIKE $${paramCount}
-      )
-    `;
-    values.push(`%${search}%`);
-    paramCount++;
-  }
-
-  if (university_id) {
-    query += ` AND u.university_id = $${paramCount}`;
-    values.push(university_id);
-    paramCount++;
-  }
-
-  if (department_id) {
-    query += ` AND u.department_id = $${paramCount}`;
-    values.push(department_id);
-    paramCount++;
-  }
-
-  query += ` ORDER BY u.created_at DESC LIMIT $${paramCount} OFFSET $${paramCount + 1}`;
-  values.push(limit, offset);
-
-  const result = await db.query(query, values);
+  const result = await db.query(query, [...values, limit, offset]);
   return result.rows;
 };
 
@@ -293,43 +279,11 @@ const findAllVerifiedUsers = async (filters = {}) => {
  * Used to build accurate pagination metadata (total / totalPages).
  */
 const countAllVerifiedUsers = async (filters = {}) => {
-  const { search, university_id, department_id } = filters;
-
-  let query = `
-    SELECT COUNT(*)::int AS total
-    FROM users u
-    WHERE u.is_verified = TRUE AND u.role = 'graduate' AND u.archived_at IS NULL
-  `;
-
-  const values = [];
-  let paramCount = 1;
-
-  if (search) {
-    query += `
-      AND (
-        u.first_name ILIKE $${paramCount}
-        OR u.last_name ILIKE $${paramCount}
-        OR CONCAT_WS(' ', u.first_name, u.last_name) ILIKE $${paramCount}
-        OR CONCAT_WS(' ', u.last_name, u.first_name) ILIKE $${paramCount}
-      )
-    `;
-    values.push(`%${search}%`);
-    paramCount++;
-  }
-
-  if (university_id) {
-    query += ` AND u.university_id = $${paramCount}`;
-    values.push(university_id);
-    paramCount++;
-  }
-
-  if (department_id) {
-    query += ` AND u.department_id = $${paramCount}`;
-    values.push(department_id);
-    paramCount++;
-  }
-
-  const result = await db.query(query, values);
+  const { where, values } = buildDirectoryFilter(filters);
+  const result = await db.query(
+    `SELECT COUNT(*)::int AS total FROM users u WHERE ${where}`,
+    values
+  );
   return result.rows[0].total;
 };
 
@@ -529,7 +483,7 @@ const logAuditEvent = async (adminId, action, targetUserId, details, ipAddress) 
     const result = await db.query(query, [adminId, action, targetUserId, details, ipAddress]);
     return result.rows[0];
   } catch (error) {
-    console.warn('Audit logging failed (table may not exist):', error.message);
+    logger.warn('Audit logging failed (table may not exist)', { error: error.message });
     return null;
   }
 };
@@ -650,7 +604,7 @@ const logFileAccessEvent = async (actorId, action, targetUserId, details, ipAddr
     const result = await db.query(query, [actorId || null, action, targetUserId || null, details, ipAddress || null]);
     return result.rows[0];
   } catch (error) {
-    console.warn('File access audit logging failed:', error.message);
+    logger.warn('File access audit logging failed', { error: error.message });
     return null;
   }
 };
@@ -659,28 +613,18 @@ const logFileAccessEvent = async (actorId, action, targetUserId, details, ipAddr
  * Get Dashboard Stats
  */
 const getDashboardStats = async () => {
-  // We can do this in one query or parallel queries
-  const totalQuery = 'SELECT COUNT(*) FROM users WHERE role = \'graduate\' AND archived_at IS NULL';
-  const pendingQuery = 'SELECT COUNT(*) FROM users WHERE role = \'graduate\' AND is_verified = FALSE AND archived_at IS NULL';
-  const verifiedQuery = 'SELECT COUNT(*) FROM users WHERE role = \'graduate\' AND is_verified = TRUE AND archived_at IS NULL';
-  const uniQuery = 'SELECT COUNT(*) FROM universities';
-  const deptQuery = 'SELECT COUNT(*) FROM departments';
-
-  const [totalRes, pendingRes, verifiedRes, uniRes, deptRes] = await Promise.all([
-    db.query(totalQuery),
-    db.query(pendingQuery),
-    db.query(verifiedQuery),
-    db.query(uniQuery),
-    db.query(deptQuery)
-  ]);
-
-  return {
-    total: parseInt(totalRes.rows[0].count),
-    pending: parseInt(pendingRes.rows[0].count),
-    verified: parseInt(verifiedRes.rows[0].count),
-    universities: parseInt(uniRes.rows[0].count),
-    departments: parseInt(deptRes.rows[0].count)
-  };
+  // One round trip instead of five separate COUNT queries.
+  const result = await db.query(`
+    SELECT
+      COUNT(*)::int                                    AS total,
+      COUNT(*) FILTER (WHERE is_verified = FALSE)::int AS pending,
+      COUNT(*) FILTER (WHERE is_verified = TRUE)::int  AS verified,
+      (SELECT COUNT(*) FROM universities)::int         AS universities,
+      (SELECT COUNT(*) FROM departments)::int          AS departments
+    FROM users
+    WHERE role = 'graduate' AND archived_at IS NULL
+  `);
+  return result.rows[0];
 };
 
 /**

@@ -6,7 +6,11 @@ const newsModel = require('../models/newsModel');
  */
 const getNews = async (req, res, next) => {
     try {
-        const { limit = 10, offset = 0 } = req.query;
+        // Clamp paging so a request cannot ask for an unbounded result set.
+        const limitRaw = parseInt(req.query.limit, 10);
+        const offsetRaw = parseInt(req.query.offset, 10);
+        const limit = Number.isInteger(limitRaw) ? Math.min(Math.max(limitRaw, 1), 100) : 10;
+        const offset = Number.isInteger(offsetRaw) && offsetRaw > 0 ? offsetRaw : 0;
 
         // 1. Fetch News Posts
         const posts = await newsModel.getAllNews(limit, offset);

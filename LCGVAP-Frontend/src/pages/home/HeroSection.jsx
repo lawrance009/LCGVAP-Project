@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { motion, useScroll, useTransform } from 'framer-motion';
 import { Link, useNavigate } from 'react-router-dom';
 import { Check, Search } from 'lucide-react';
 import getFileUrl from '../../utils/getFileUrl';
@@ -8,7 +9,26 @@ import { Button, Container, Seal, Skeleton, cn } from '../../components/ui';
 import CountUpNumber from './CountUpNumber';
 import { FALLBACK_SLIDES } from './homeContent';
 
+const MotionDiv = motion.div;
+const MotionP = motion.p;
+const MotionSpan = motion.span;
+
 const SLIDE_INTERVAL_MS = 7000;
+
+const EASE = [0.22, 1, 0.36, 1];
+const HEADLINE = 'Liberian graduates of Cyprus universities, verified one by one.';
+
+// Hero entrance: the headline rises word by word from behind a mask, then the
+// copy, search and counts follow in order.
+const fadeUp = (delay) => ({
+  initial: { opacity: 0, y: 24 },
+  animate: { opacity: 1, y: 0 },
+  transition: { duration: 0.8, delay, ease: EASE },
+});
+
+// A small count reads as "nearly empty", so the verified count only appears
+// once the register is substantial. Universities and departments always show.
+const MIN_VERIFIED_TO_SHOW = 50;
 
 const STAT_ITEMS = [
   { key: 'verified', label: 'verified graduates' },
@@ -44,24 +64,44 @@ export default function HeroSection({ slides, stats, statsLoading }) {
   // Still pauses on hover/focus and never moves under reduced motion.
   const rotation = useAutoAdvance(activeSlides.length, SLIDE_INTERVAL_MS);
 
+  // The photo drifts slower than the page as you scroll past the hero.
+  const sectionRef = useRef(null);
+  const { scrollYProgress } = useScroll({ target: sectionRef, offset: ['start start', 'end start'] });
+  const photoY = useTransform(scrollYProgress, [0, 1], ['0%', '12%']);
+  const copyY = useTransform(scrollYProgress, [0, 1], ['0%', '-8%']);
+
   return (
-    <section aria-labelledby="hero-title" className="relative overflow-hidden bg-deep text-on-primary">
+    <section ref={sectionRef} aria-labelledby="hero-title" className="relative overflow-hidden bg-deep text-on-primary">
       <Container className="relative z-10 py-14 sm:py-16 lg:grid lg:min-h-[640px] lg:grid-cols-12 lg:items-center lg:py-20">
-        <div className="lg:col-span-6">
+        <MotionDiv className="lg:col-span-6" style={{ y: copyY }}>
           <h1
             id="hero-title"
+            aria-label={HEADLINE}
             className="font-display text-headline font-semibold text-balance sm:text-display xl:text-display-lg"
           >
-            Liberian graduates of Cyprus universities, verified one by one.
+            {HEADLINE.split(' ').map((word, i) => (
+              <span key={i} aria-hidden="true" className="inline-block overflow-hidden pb-[0.12em] align-top">
+                <MotionSpan
+                  className="inline-block"
+                  initial={{ y: '105%' }}
+                  animate={{ y: '0%' }}
+                  transition={{ duration: 0.9, delay: 0.1 + i * 0.06, ease: EASE }}
+                >
+                  {word}&nbsp;
+                </MotionSpan>
+              </span>
+            ))}
           </h1>
-          <p className="mt-5 max-w-xl text-lead text-canton-100">
+          <MotionP {...fadeUp(0.65)} className="mt-5 max-w-xl text-lead text-canton-100">
             The official register of the {BRAND.fullName}. Every record is checked against the
             graduate&apos;s degree documents before it is published.
-          </p>
+          </MotionP>
 
-          <RegisterSearch />
+          <MotionDiv {...fadeUp(0.8)}>
+            <RegisterSearch />
+          </MotionDiv>
 
-          <p className="mt-5 text-body text-canton-100">
+          <MotionP {...fadeUp(0.92)} className="mt-5 text-body text-canton-100">
             Graduated from a university in Cyprus?{' '}
             <Link
               to="/register"
@@ -69,10 +109,12 @@ export default function HeroSection({ slides, stats, statsLoading }) {
             >
               Get verified
             </Link>
-          </p>
+          </MotionP>
 
-          <RegisterCounts stats={stats} loading={statsLoading} />
-        </div>
+          <MotionDiv {...fadeUp(1.05)}>
+            <RegisterCounts stats={stats} loading={statsLoading} />
+          </MotionDiv>
+        </MotionDiv>
       </Container>
 
       {/* Photo: in flow on mobile, bleeding to the right edge from lg up.
@@ -83,7 +125,13 @@ export default function HeroSection({ slides, stats, statsLoading }) {
         {...rotation.regionProps}
       >
         <div className="relative aspect-[4/3] overflow-hidden bg-canton-900 sm:aspect-[16/9] lg:aspect-auto lg:h-full">
-          <div className="absolute inset-0 animate-settle">
+          <MotionDiv
+            className="absolute -inset-y-[8%] inset-x-0"
+            style={{ y: photoY }}
+            initial={{ scale: 1.12, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={{ duration: 1.6, ease: EASE }}
+          >
             {activeSlides.map((slide, idx) => {
               const isCurrent = idx === rotation.index;
               const isLeaving = idx === rotation.previous && !isCurrent;
@@ -97,7 +145,9 @@ export default function HeroSection({ slides, stats, statsLoading }) {
                   fetchPriority={idx === 0 ? 'high' : undefined}
                   decoding="async"
                   className={cn(
-                    'absolute inset-0 size-full object-cover',
+                    // Group photos: faces sit in the lower half and signage at the top.
+                    // A slight zoom anchored low crops the top and leads with people.
+                    'absolute inset-0 size-full origin-[50%_85%] scale-[1.3] object-cover object-[50%_70%]',
                     // First paint: no slide (the wrapper settles instead).
                     isCurrent && (rotation.previous == null ? 'z-10' : 'z-10 animate-slide-in'),
                     isLeaving && 'z-0 animate-slide-out',
@@ -110,7 +160,7 @@ export default function HeroSection({ slides, stats, statsLoading }) {
                 />
               );
             })}
-          </div>
+          </MotionDiv>
         </div>
 
         <VerificationCard />
@@ -187,14 +237,17 @@ function RegisterSearch() {
 }
 
 function RegisterCounts({ stats, loading }) {
-  const hasAny = STAT_ITEMS.some(({ key }) => stats[key] != null);
+  const visible = (key) =>
+    stats[key] != null && (key !== 'verified' || stats[key] >= MIN_VERIFIED_TO_SHOW);
+  const hasAny = STAT_ITEMS.some(({ key }) => visible(key));
   // If the stats request failed there is nothing true to show; hide the row.
   if (!loading && !hasAny) return null;
 
   return (
     <dl className="mt-10 flex flex-wrap gap-x-10 gap-y-4 border-t border-paper/20 pt-6" aria-busy={loading || undefined}>
       {STAT_ITEMS.map(({ key, label }) => {
-        if (!loading && stats[key] == null) return null;
+        if (!loading && !visible(key)) return null;
+        if (loading && key === 'verified') return null;
         return (
           <div key={key} className="flex flex-col-reverse">
             <dt className="text-caption text-canton-300">{label}</dt>

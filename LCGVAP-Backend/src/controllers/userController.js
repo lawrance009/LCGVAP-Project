@@ -1,4 +1,5 @@
 const userModel = require('../models/userModel');
+const analyticsModel = require('../models/analyticsModel');
 const degreeModel = require('../models/degreeModel');
 const universityModel = require('../models/universityModel');
 const { validateMagicBytes } = require('../middleware/uploadMiddleware');
@@ -7,6 +8,7 @@ const { normalizeStoredPath } = require('../utils/filePaths');
 const { signFileAccessToken, verifyFileAccessToken, FILE_ACCESS_TTL_SECONDS } = require('../utils/fileAccessToken');
 const fs = require('fs');
 const path = require('path');
+const logger = require('../utils/logger');
 
 /**
  * Get current user profile
@@ -459,7 +461,7 @@ const verifyUser = async (req, res, next) => {
                     stats.verified
                 );
             } catch (emailErr) {
-                console.error('Verification email failed (user still verified):', emailErr.message);
+                logger.error('Verification email failed (user still verified)', { error: emailErr.message });
             }
         }
 
@@ -592,6 +594,19 @@ const permanentlyDeleteGraduate = async (req, res, next) => {
  * List all regular admins (Master Admin only)
  * GET /users/admins
  */
+/**
+ * Dashboard analytics (Admin)
+ * GET /users/stats/analytics
+ */
+const getDashboardAnalytics = async (req, res, next) => {
+    try {
+        res.set('Cache-Control', 'no-store');
+        res.json(await analyticsModel.getDashboardAnalytics());
+    } catch (error) {
+        next(error);
+    }
+};
+
 const getAdmins = async (req, res, next) => {
     try {
         const admins = await userModel.findAllAdmins();
@@ -613,10 +628,13 @@ const deleteAdmin = async (req, res, next) => {
         if (!target) {
             return res.status(404).json({ error: 'Admin not found' });
         }
-        if (target.role === 'master_admin') {
-            return res.status(403).json({ error: 'Cannot delete a Master Admin through this endpoint.' });
+        // Only regular administrators can be removed here. Graduates go through
+        // archive/permanent delete; master admins cannot be removed at all.
+        if (target.role !== 'admin') {
+            return res.status(403).json({ error: 'Only administrator accounts can be removed here.' });
         }
         await userModel.deleteUserById(id);
+        await userModel.logAuditEvent(req.user.id, 'REMOVE_ADMIN', null, `Removed administrator ${target.email}`, req.ip);
         res.json({ message: 'Admin deleted successfully' });
     } catch (error) {
         next(error);
@@ -624,6 +642,7 @@ const deleteAdmin = async (req, res, next) => {
 };
 
 module.exports = {
+    getDashboardAnalytics,
     getProfile,
     updateProfile,
     getGraduates,

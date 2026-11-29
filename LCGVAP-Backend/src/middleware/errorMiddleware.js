@@ -16,6 +16,8 @@
  * ============================================================
  */
 
+const logger = require('../utils/logger');
+
 const DB_ERROR_MAP = {
   '23505': { status: 409, message: 'A record with this information already exists.' },
   '23503': { status: 400, message: 'Related record not found. Check the provided IDs.' },
@@ -29,10 +31,12 @@ const MAX_UPLOAD_SIZE_MB = parseInt(process.env.MAX_UPLOAD_SIZE_MB || '15', 10);
 
 const errorHandler = (err, req, res, next) => {
   // Always log the full error server-side (never expose to client)
-  console.error(`[${new Date().toISOString()}] ERROR ${req.method} ${req.path}:`, err.message);
-  if (process.env.NODE_ENV !== 'production') {
-    console.error(err.stack);
-  }
+  logger.error(`${req.method} ${req.path} failed`, {
+    error: err.message,
+    code: err.code,
+    correlationId: req.correlationId,
+    stack: process.env.NODE_ENV !== 'production' ? err.stack : undefined,
+  });
 
   // ── Known application errors with explicit statusCode ────
   if (err.statusCode) {

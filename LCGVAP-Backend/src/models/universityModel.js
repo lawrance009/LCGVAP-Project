@@ -80,17 +80,6 @@ const getDepartmentById = async (id) => {
 
 // --- Advisors ---
 
-const getAdvisorsByDepartment = async (departmentId) => {
-    const query = `
-      SELECT id, first_name, last_name, email 
-      FROM advisors
-      WHERE department_id = $1
-      ORDER BY last_name ASC;
-    `;
-    const result = await pool.query(query, [departmentId]);
-    return result.rows;
-};
-
 const getAdvisorById = async (id) => {
     const result = await pool.query('SELECT * FROM advisors WHERE id = $1', [id]);
     return result.rows[0];
@@ -122,7 +111,6 @@ module.exports = {
     getUniversityById,
     getDepartmentsByUniversity,
     getDepartmentById,
-    getAdvisorsByDepartment,
     getAdvisorById,
     validateAcademicChain,
     createUniversity,

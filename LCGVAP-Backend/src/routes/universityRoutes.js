@@ -8,7 +8,6 @@ const isAdmin = require('../middleware/adminMiddleware');
 router.get('/', universityController.getAllUniversities);
 router.get('/featured', universityController.getFeaturedUniversities);
 router.get('/:id/departments', universityController.getDepartmentsByUniversity);
-router.get('/departments/:id/advisors', universityController.getAdvisorsByDepartment);
 
 // Admin Routes (Protected)
 router.post('/', authenticateToken, isAdmin, universityController.createUniversity);

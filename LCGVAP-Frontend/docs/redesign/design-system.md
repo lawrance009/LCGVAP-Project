@@ -167,6 +167,16 @@ Icons: `lucide-react` only, 1.75 stroke, sizes 16 / 20 / 24.
 
 - **SweetAlert2**: kept for behaviour; restyled globally in `index.css` (`.swal2-*`) to match
   tokens. Do not pass inline colours (`confirmButtonColor`) in new code.
-- **antd** (2 admin files): themed via `ConfigProvider` in `App.jsx`.
+- **antd**: no longer used (Sprint 5 moved the last two admin pages to the kit). The
+  package can be removed from `package.json`.
 - **framer-motion**: allowed only for user-triggered transitions (open/close, step change).
   Entrance animations are removed as pages migrate.
+
+## Admin preferences and dark theme
+
+Administrators choose their own settings at `/patron/settings`. They are saved per browser (`localStorage` key `lcgvap_admin_prefs`, store in `components/admin/adminPrefs.js`) and never sent to the server.
+
+- **Theme** (light, dark, match device), **table density**, **reduce motion** and **sidebar collapsed** are applied by `AdminLayout` as `data-admin-*` attributes on `<html>`, so portalled dialogs and SweetAlert follow them. The attributes are removed when leaving the admin area, so the public site is always light.
+- Dark mode redefines the semantic tokens only (`paper`, `wash`, `tint`, `ink`, `muted`, `faint`, `line`, `primary`, `on-primary`, `accent`, `danger`…) in `index.css`. Use tokens, never raw colours, and everything themes itself. Surfaces that must stay dark in both themes (the sidebar) use `text-white`, not `text-on-primary`.
+- Chart colours are CSS variables (`--chart-verified`, `--chart-registered`, `--chart-neutral`) with separate light and dark steps, each validated against its own surface.
+- Dashboard options: auto-refresh interval (off, 30 s, 1 min, 5 min), chart period (6 or 12 months), default chart or table view, relative or exact activity times, and which of the seven sections are shown.

@@ -23,7 +23,11 @@
  * ============================================================
  */
 
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
+
+// Only HS256 is accepted, so a token can never choose its own algorithm.
+const ALGORITHMS = ['HS256'];
 
 // ── Helpers ──────────────────────────────────────────────────
 const getSecret = (key) => {
@@ -34,16 +38,29 @@ const getSecret = (key) => {
   return secret;
 };
 
+/**
+ * A separate signing key per token purpose, derived from a base secret.
+ * A token made for one purpose (a file link, a setup email) then fails
+ * signature checks everywhere else, even if its claims look right.
+ */
+const derivedSecret = (baseKey, purpose) =>
+  crypto.createHmac('sha256', getSecret(baseKey)).update(`lcgvap:${purpose}`).digest('hex');
+
 // ── Access Token (10 min) ─────────────────────────────────────
 const generateAccessToken = (payload) => {
-  return jwt.sign(payload, getSecret('JWT_ACCESS_SECRET'), {
+  const { id, email, role, is_verified } = payload;
+  return jwt.sign({ id, email, role, is_verified, typ: 'access' }, getSecret('JWT_ACCESS_SECRET'), {
+    algorithm: 'HS256',
     expiresIn: process.env.JWT_ACCESS_EXPIRES || '10m',
   });
 };
 
 const verifyAccessToken = (token) => {
   try {
-    return jwt.verify(token, getSecret('JWT_ACCESS_SECRET'));
+    const decoded = jwt.verify(token, getSecret('JWT_ACCESS_SECRET'), { algorithms: ALGORITHMS });
+    // Reject anything that is not an access token (old setup links, other purposes).
+    if (decoded.typ !== 'access') throw new Error('wrong token type');
+    return decoded;
   } catch (err) {
     // Distinguish expired vs invalid — helps frontend decide whether to refresh
     if (err.name === 'TokenExpiredError') {
@@ -60,22 +77,26 @@ const verifyAccessToken = (token) => {
 // ── Refresh Token (7 days) ────────────────────────────────────
 const generateRefreshToken = (payload) => {
   // Only embed the minimum — id + role. No sensitive data in cookie.
-  const minimalPayload = { id: payload.id, role: payload.role, email: payload.email };
+  const minimalPayload = { id: payload.id, role: payload.role, email: payload.email, typ: 'refresh' };
   return jwt.sign(minimalPayload, getSecret('JWT_REFRESH_SECRET'), {
+    algorithm: 'HS256',
     expiresIn: process.env.JWT_REFRESH_EXPIRES || '7d',
   });
 };
 
-/** One-time-style admin welcome link (valid 72h, email-bound) */
+/**
+ * Admin welcome link (valid 72h, email-bound, single use: the login handler
+ * records first use and refuses the same link again).
+ */
 const generateAdminSetupToken = (email, userId) =>
   jwt.sign(
-    { email, id: userId, type: 'admin_setup' },
-    getSecret('JWT_ACCESS_SECRET'),
-    { expiresIn: '72h' }
+    { email, id: userId, type: 'admin_setup', jti: crypto.randomUUID() },
+    derivedSecret('JWT_ACCESS_SECRET', 'admin_setup'),
+    { algorithm: 'HS256', expiresIn: '72h' }
   );
 
 const verifyAdminSetupToken = (token) => {
-  const decoded = jwt.verify(token, getSecret('JWT_ACCESS_SECRET'));
+  const decoded = jwt.verify(token, derivedSecret('JWT_ACCESS_SECRET', 'admin_setup'), { algorithms: ALGORITHMS });
   if (decoded.type !== 'admin_setup') {
     const e = new Error('Invalid setup token');
     e.code = 'SETUP_TOKEN_INVALID';
@@ -86,7 +107,7 @@ const verifyAdminSetupToken = (token) => {
 
 const verifyRefreshToken = (token) => {
   try {
-    return jwt.verify(token, getSecret('JWT_REFRESH_SECRET'));
+    return jwt.verify(token, getSecret('JWT_REFRESH_SECRET'), { algorithms: ALGORITHMS });
   } catch (err) {
     const e = new Error('Refresh token invalid or expired. Please log in again.');
     e.code = 'REFRESH_INVALID';
@@ -121,6 +142,7 @@ const REFRESH_COOKIE_CLEAR_OPTIONS = {
 };
 
 module.exports = {
+  derivedSecret,
   generateAccessToken,
   verifyAccessToken,
   generateRefreshToken,

@@ -28,6 +28,7 @@ import AdminLeadership from '../pages/admin/AdminLeadership';
 import AdminRegister from '../pages/AdminRegister';
 import About from '../pages/About';
 import AdminManageAdmins from '../pages/admin/AdminManageAdmins';
+import AdminSettings from '../pages/admin/AdminSettings';
 
 import NotFound from '../pages/NotFound';
 
@@ -94,6 +95,7 @@ const AppRoutes = () => {
                     <Route path="faq" element={<AdminFAQ />} />
                     <Route path="leadership" element={<AdminLeadership />} />
                     <Route path="manage-admins" element={<AdminManageAdmins />} />
+                    <Route path="settings" element={<AdminSettings />} />
                 </Route>
             </Route>
 

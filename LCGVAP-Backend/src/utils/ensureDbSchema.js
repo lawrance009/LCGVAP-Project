@@ -5,6 +5,11 @@ const logger = require('./logger');
 const ensureDbSchema = async () => {
   const patches = [
     {
+      // Admin welcome links are single use: first successful use is recorded here.
+      name: 'users.setup_token_used_at',
+      sql: `ALTER TABLE users ADD COLUMN IF NOT EXISTS setup_token_used_at TIMESTAMP;`,
+    },
+    {
       name: 'users.verified_at',
       sql: `ALTER TABLE users ADD COLUMN IF NOT EXISTS verified_at TIMESTAMP;`,
     },
