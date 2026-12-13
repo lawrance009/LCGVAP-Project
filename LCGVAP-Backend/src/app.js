@@ -32,13 +32,13 @@ const userRoutes             = require('./routes/userRoutes');
 const degreeRoutes           = require('./routes/degreeRoutes');
 const universityRoutes       = require('./routes/universityRoutes');
 const departmentRoutes       = require('./routes/departmentRoutes');
-const advisorRoutes          = require('./routes/advisorRoutes');
 const slideRoutes            = require('./routes/slideRoutes');
 const graduateShowcaseRoutes = require('./routes/graduateShowcaseRoutes');
 const faqRoutes              = require('./routes/faqRoutes');
 const uploadRoutes           = require('./routes/uploadRoutes');
 const aiRoutes               = require('./routes/aiRoutes');
 const errorMiddleware        = require('./middleware/errorMiddleware');
+const { cleanupFailedUploads } = require('./middleware/uploadMiddleware');
 const path = require('path');
 
 const app = express();
@@ -187,28 +187,48 @@ app.use(express.json({ limit: '10kb' }));
 app.use(express.urlencoded({ extended: true, limit: '10kb' }));
 
 // ── Cross-origin resource policy for uploads ──────────────────
+// Lets the frontend (another origin) display uploaded images. CORS itself,
+// including credentials and preflight, is handled by the cors() middleware above.
 app.use((req, res, next) => {
   res.header('Cross-Origin-Resource-Policy', 'cross-origin');
-  res.header('Access-Control-Allow-Credentials', 'true');
-  if (req.method === 'OPTIONS') return res.sendStatus(200);
   next();
 });
 
-// ── Static file serving ───────────────────────────────────────
-// Restrict direct access to sensitive graduate artifacts.
-app.use('/uploads', (req, res, next) => {
-  const pathPart = req.path || '';
-  const lowerPath = pathPart.toLowerCase();
-  const isSensitive =
-    lowerPath.includes('degree_file-') ||
-    lowerPath.endsWith('.pdf') ||
-    lowerPath.includes('/degrees/');
+// Files uploaded by a request that then fails are deleted (no disk filling).
+app.use(cleanupFailedUploads);
 
-  if (isSensitive) {
+// ── Static file serving ───────────────────────────────────────
+// Public uploads are images only. The check runs on the *decoded* path, the
+// same one the file server uses, so "%5F"-style encodings cannot slip past it.
+// Degree documents are never served here; they go through signed, logged links.
+const PUBLIC_UPLOAD_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']);
+app.use('/uploads', (req, res, next) => {
+  let decoded;
+  try {
+    decoded = decodeURIComponent(req.path || '').replace(/\\/g, '/').toLowerCase();
+  } catch {
+    return res.status(400).json({ error: 'Invalid file path.' });
+  }
+  const name = path.posix.basename(decoded);
+  const isPrivate =
+    name.startsWith('degree_file') ||
+    decoded.includes('/degrees/') ||
+    !PUBLIC_UPLOAD_EXTENSIONS.has(path.posix.extname(name));
+
+  if (isPrivate) {
     return res.status(403).json({ error: 'Direct access to this file is restricted.' });
   }
   next();
-}, express.static('uploads'));
+}, express.static('uploads', {
+  dotfiles: 'deny',
+  index: false,
+  redirect: false,
+  setHeaders: (res) => {
+    // Even if a file were mislabelled, the browser will not run anything in it.
+    res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; sandbox");
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+  },
+}));
 
 // Private file endpoint (no static serving, must be accessed via signed URLs)
 app.get('/private/:filename', (req, res) => {
@@ -228,6 +248,11 @@ app.get('/private/:filename', (req, res) => {
 app.get('/health', (req, res) => {
   const { getEmailStatus } = require('./utils/mailTransport');
   const emailStatus = getEmailStatus();
+  // Public endpoint: in production it says only that the process is alive.
+  // Mail diagnostics (which can include server error text) stay in development.
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(200).json({ status: 'ok', timestamp: new Date().toISOString() });
+  }
   res.status(200).json({
     status:    'ok',
     timestamp: new Date().toISOString(),
@@ -267,13 +292,14 @@ app.get('/ready', async (req, res) => {
 app.use('/auth/otp',           authLimiter);  // OTP send + verify
 app.use('/auth/admin/login',   authLimiter);  // Admin login
 app.use('/auth/register',      authLimiter);  // Graduate registration
+app.use('/auth/admin/register', authLimiter); // Admin creation (bootstrap secret guessing)
+app.use('/auth/admin/change-password', authLimiter); // Current-password guessing
 app.use('/auth/token/refresh', refreshLimiter); // Refresh endpoint
 app.use('/auth',               authRoutes);
 app.use('/users',              userRoutes);
 app.use('/degrees',            degreeRoutes);
 app.use('/universities',       universityRoutes);
 app.use('/departments',        departmentRoutes);
-app.use('/advisors',           advisorRoutes);
 app.use('/slides',             slideRoutes);
 app.use('/news',               require('./routes/newsRoutes'));
 app.use('/leaders',            require('./routes/leaderRoutes'));

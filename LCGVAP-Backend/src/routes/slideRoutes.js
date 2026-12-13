@@ -6,6 +6,11 @@ const isAdmin = require('../middleware/adminMiddleware');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
+const { checkUploadedFiles, EXTENSION_FOR_MIME } = require('../middleware/uploadMiddleware');
+
+// Raster images only. SVG is excluded on purpose: it can carry scripts.
+const SLIDE_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
 
 // Configure Multer for Slide Images
 const storage = multer.diskStorage({
@@ -18,8 +23,8 @@ const storage = multer.diskStorage({
         cb(null, uploadDir);
     },
     filename: function (req, file, cb) {
-        const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-        cb(null, 'slide-' + uniqueSuffix + path.extname(file.originalname));
+        // Extension from the checked MIME type, never from the uploader's filename.
+        cb(null, `slide-${crypto.randomBytes(16).toString('hex')}${EXTENSION_FOR_MIME[file.mimetype]}`);
     }
 });
 
@@ -27,10 +32,10 @@ const upload = multer({
     storage: storage,
     limits: { fileSize: 20 * 1024 * 1024 }, // 20MB limit
     fileFilter: (req, file, cb) => {
-        if (file.mimetype.startsWith('image/')) {
+        if (SLIDE_MIMES.includes(file.mimetype)) {
             cb(null, true);
         } else {
-            cb(new Error('Only images are allowed'));
+            cb(new Error('Only JPG, PNG and WEBP images are allowed'));
         }
     }
 });
@@ -38,7 +43,7 @@ const upload = multer({
 // Routes
 router.get('/', authenticate, isAdmin, slideController.getAllSlides); // Admin view (all)
 router.get('/public', slideController.getPublicSlides); // Public view (active only)
-router.post('/', authenticate, isAdmin, upload.single('image'), slideController.addSlide);
+router.post('/', authenticate, isAdmin, upload.single('image'), checkUploadedFiles, slideController.addSlide);
 router.put('/:id', authenticate, isAdmin, slideController.updateSlide);
 router.delete('/:id', authenticate, isAdmin, slideController.deleteSlide);
 

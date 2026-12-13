@@ -1,9 +1,6 @@
-const isMasterAdmin = (req, res, next) => {
-    if (req.user && req.user.role === 'master_admin') {
-        next();
-    } else {
-        res.status(403).json({ error: 'Access denied: Master Admin privileges required' });
-    }
-};
+const { requireRole } = require('./adminMiddleware');
+
+// Same live database check as isAdmin, restricted to master administrators.
+const isMasterAdmin = requireRole(['master_admin'], 'Access denied: Master Admin privileges required');
 
 module.exports = isMasterAdmin;

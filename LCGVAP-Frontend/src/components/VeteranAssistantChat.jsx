@@ -480,7 +480,7 @@ const VeteranAssistantChat = () => {
             exit={{ opacity: 0, y: 12 }}
             transition={{ duration: 0.22, ease: [0.25, 1, 0.5, 1] }}
             style={isMobileViewport ? mobilePanelStyle : desktopPanelStyle}
-            className="flex h-[100dvh] max-h-[100dvh] flex-col overflow-hidden bg-paper font-sans text-ink shadow-overlay sm:h-[640px] sm:max-h-[calc(100vh-3rem)] sm:rounded-panel"
+            className="flex h-[100dvh] max-h-[100dvh] flex-col overflow-hidden bg-paper font-sans text-ink shadow-overlay sm:h-auto sm:max-h-[min(640px,calc(100vh-3rem))] sm:rounded-panel"
           >
             {/* Header: no band, no rule. Just the name and a close button on paper. */}
             <header className="flex items-center gap-3 px-5 pt-5 pb-3">
@@ -518,10 +518,11 @@ const VeteranAssistantChat = () => {
               role="log"
               aria-live="polite"
               aria-label="Conversation"
+              data-lenis-prevent
               className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-4"
             >
               {isEmpty ? (
-                <div className="flex min-h-full flex-col justify-end gap-6 pt-6">
+                <div className="flex flex-col gap-6 pt-4">
                   <div>
                     <p className="font-display text-[1.75rem] font-semibold leading-tight text-ink">
                       How can I help?

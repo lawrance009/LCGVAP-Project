@@ -33,6 +33,13 @@ const { verifyDegreeSchema, rejectDegreeSchema } = require('../validation/schema
 // Mount at /degrees in app.js
 // -------------------------------------------------------
 router.get(
+  '/',
+  authenticate,
+  isAdmin,
+  controller.getAdminDegrees
+);
+
+router.get(
   '/pending',
   authenticate,
   isAdmin,

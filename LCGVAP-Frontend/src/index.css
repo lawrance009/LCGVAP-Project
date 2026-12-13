@@ -89,6 +89,10 @@
   --animate-rise: rise 520ms var(--ease-out-quart) both;
   --animate-tick: tick 360ms var(--ease-out-quart) both;
   --animate-settle: settle 1400ms var(--ease-out-quart) both;
+  /* Headline words rise from behind a mask. CSS, not JS, so the text is never
+     left hidden when the main thread is busy or the tab is in the background.
+     Per-word delays are set inline. */
+  --animate-word: word 600ms var(--ease-out-quart) both;
   /* Hero photos: the incoming slide always enters from the right and the
      outgoing one leaves to the left, including the wrap from last to first. */
   --animate-slide-in: slide-in 1100ms var(--ease-out-quart) both;
@@ -119,6 +123,15 @@
     }
     to {
       opacity: 1;
+      transform: none;
+    }
+  }
+
+  @keyframes word {
+    from {
+      transform: translateY(105%);
+    }
+    to {
       transform: none;
     }
   }
@@ -220,10 +233,19 @@
     touch-action: manipulation;
   }
 
-  @media (prefers-reduced-motion: no-preference) {
-    html {
-      scroll-behavior: smooth;
-    }
+  /* Lenis smooth scrolling (useSmoothScroll). Native smooth scroll would fight it. */
+  html.lenis,
+  html.lenis body {
+    height: auto;
+  }
+  .lenis.lenis-smooth {
+    scroll-behavior: auto !important;
+  }
+  .lenis.lenis-smooth [data-lenis-prevent] {
+    overscroll-behavior: contain;
+  }
+  .lenis.lenis-stopped {
+    overflow: hidden;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -439,4 +461,79 @@
 
 .swal2-container .swal2-timer-progress-bar {
   background: var(--color-primary);
+}
+
+/* ==========================================================================
+   Admin preferences (set on <html> by AdminLayout, removed when you leave it)
+   data-admin-theme="dark"    dark surfaces for the admin area
+   data-admin-density="compact"  tighter table rows
+   data-admin-motion="reduced"   no animation or transitions
+   Unlayered so they beat the token layer and utilities.
+   ========================================================================== */
+
+:root {
+  /* Chart series. Validated with the dataviz palette checker on each surface. */
+  --chart-verified: #3c5a94;
+  --chart-registered: #bf0a30;
+  --chart-neutral: #a9b8d3;
+}
+
+html[data-admin-theme="dark"] {
+  color-scheme: dark;
+  --color-paper: #121c2f;
+  --color-wash: #0b1322;
+  --color-tint: #1b2740;
+  --color-ink: #e6ebf4;
+  --color-muted: #a3aec2;
+  --color-faint: #7c879c;
+  --color-line: #26324a;
+  --color-line-strong: #3a4a6e;
+  --color-primary: #8fa8de;
+  --color-primary-hover: #a9bde8;
+  --color-on-primary: #0b1322;
+  --color-deep: #080f1d;
+  --color-focus: #8fa8de;
+  --color-seal: #e8546b;
+  --color-accent: #e8546b;
+  --color-accent-hover: #ee7183;
+  --color-accent-soft: #3a1823;
+  --color-danger: #e8546b;
+  --color-danger-hover: #ee7183;
+  --color-danger-soft: #3a1823;
+  --shadow-overlay: 0 12px 32px -8px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.4);
+
+  /* Dark chart steps: own values, checked against #121c2f (not an automatic flip). */
+  --chart-verified: #6a8be0;
+  --chart-registered: #e8546b;
+  --chart-neutral: #4a5874;
+}
+
+html[data-admin-theme="dark"] .swal2-container .swal2-popup,
+html[data-admin-theme="dark"] .swal2-container .swal2-input,
+html[data-admin-theme="dark"] .swal2-container .swal2-textarea,
+html[data-admin-theme="dark"] .swal2-container .swal2-select {
+  background: var(--color-paper);
+}
+
+html[data-admin-theme="dark"] .swal2-container.swal2-backdrop-show {
+  background: rgb(0 0 0 / 0.6);
+}
+
+html[data-admin-density="compact"] #admin-main td {
+  padding-top: 0.375rem;
+  padding-bottom: 0.375rem;
+}
+
+html[data-admin-density="compact"] #admin-main th {
+  padding-top: 0.375rem;
+  padding-bottom: 0.375rem;
+}
+
+html[data-admin-motion="reduced"] *,
+html[data-admin-motion="reduced"] *::before,
+html[data-admin-motion="reduced"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
 }

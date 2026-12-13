@@ -22,11 +22,16 @@ const jwtUtils          = require('../utils/jwtUtils');
 const { sanitizeUserForClient } = require('../utils/sanitizeUser');
 const bcrypt            = require('bcrypt');
 const fs                = require('fs');
+const crypto            = require('crypto');
 const { validateMagicBytes } = require('../middleware/uploadMiddleware');
+const logger = require('../utils/logger');
 
 // ── Helpers ───────────────────────────────────────────────────
-const generateOtpCode = () =>
-  Math.floor(100000 + Math.random() * 900000).toString();
+// Compared against when no admin matches, so failed logins all take the same time.
+const DUMMY_HASH = bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), 12);
+
+// Cryptographically secure 6-digit code (Math.random is predictable).
+const generateOtpCode = () => crypto.randomInt(100000, 1000000).toString();
 
 /**
  * Build the standard token pair and set the refresh cookie.
@@ -61,8 +66,9 @@ const requestOtp = async (req, res, next) => {
     // ── Phase 3 Strict Logic ────────────────────────────────────
     const user = await userModel.findUserByEmail(email);
 
-    // Rule 1: Must be Registered
-    if (!user) {
+    // Rule 1: Must be Registered. Admin addresses get the same answer as unknown
+    // ones, so this public form cannot be used to discover administrator emails.
+    if (!user || user.role === 'admin' || user.role === 'master_admin') {
       return res.status(404).json({ 
         error: 'Email not found in our records. Please register first.',
         code: 'NOT_FOUND'
@@ -74,11 +80,6 @@ const requestOtp = async (req, res, next) => {
         error: 'This account has been archived. Please contact administration.',
         code: 'ACCOUNT_ARCHIVED',
       });
-    }
-
-    // STRICT ADMIN SEPARATION: Admins cannot use the OTP flow
-    if (user.role === 'admin' || user.role === 'master_admin') {
-      return res.status(403).json({ error: 'Admins cannot use the user login portal. Please use the patron entry.' });
     }
 
     // Rule 2: Must be Verified
@@ -102,7 +103,7 @@ const requestOtp = async (req, res, next) => {
     try {
       await emailService.sendOtpEmail(email, userName, plainOtp, 5);
     } catch (emailErr) {
-      console.error('OTP email failed:', emailErr.message);
+      logger.error('OTP email failed', { error: emailErr.message });
       return res.status(503).json({
         error: 'Could not send verification email. Please try again in a few minutes.',
         code: 'EMAIL_SEND_FAILED',
@@ -302,28 +303,37 @@ const loginAdmin = async (req, res, next) => {
     const { email, password, setup_token: setupToken } = req.body;
 
     const user = await userModel.findAdminByEmail(email);
+
+    // One generic answer for "no such admin", "wrong password" and "locked",
+    // with the same bcrypt cost either way, so neither the text nor the timing
+    // tells an attacker which admin emails exist.
+    const genericFailure = () => res.status(401).json({
+      error: 'Invalid credentials. After 3 failed attempts the account is locked for 30 minutes.',
+      code:  'AUTH_FAILED',
+    });
+
     if (!user) {
-      return res.status(401).json({ error: 'Invalid credentials' });
+      if (password) await bcrypt.compare(password, DUMMY_HASH);
+      return genericFailure();
     }
 
-    // Check if account is locked
-    if (user.locked_until && new Date(user.locked_until) > new Date()) {
-      const minutesLeft = Math.ceil((new Date(user.locked_until) - new Date()) / 60000);
-      return res.status(423).json({
-        error: `Account locked due to too many failed attempts. Try again in ${minutesLeft} minute(s).`,
-        code:  'ACCOUNT_LOCKED',
-        locked_until: user.locked_until,
-      });
+    const locked = user.locked_until && new Date(user.locked_until) > new Date();
+    if (locked) {
+      if (password) await bcrypt.compare(password, DUMMY_HASH);
+      return genericFailure();
     }
 
     let authenticated = false;
+    let usedSetupToken = false;
 
     if (setupToken) {
       try {
         const decoded = jwtUtils.verifyAdminSetupToken(setupToken);
         authenticated =
+          !user.setup_token_used_at &&
           String(decoded.id) === String(user.id) &&
           String(decoded.email).toLowerCase() === String(email).toLowerCase();
+        usedSetupToken = authenticated;
       } catch (_) {
         authenticated = false;
       }
@@ -332,24 +342,22 @@ const loginAdmin = async (req, res, next) => {
     }
 
     if (!authenticated) {
-      if (!setupToken) {
-        await userModel.incrementAdminLoginAttempts(email);
+      // Failed setup links count too, so they cannot be used to probe without limit.
+      await userModel.incrementAdminLoginAttempts(user.id);
+      if (setupToken) {
+        return res.status(401).json({
+          error: 'This sign-in link is invalid, expired or already used. Sign in with your password.',
+          code:  'AUTH_FAILED',
+        });
       }
-
-      const attemptsLeft = Math.max(0, 2 - (user.login_attempts || 0));
-
-      return res.status(401).json({
-        error: setupToken
-          ? 'Invalid or expired setup token. Use your password or request a new welcome email.'
-          : attemptsLeft > 0
-            ? `Invalid credentials. ${attemptsLeft} attempt(s) remaining before lockout.`
-            : 'Account locked for 30 minutes due to too many failed attempts.',
-        code: 'AUTH_FAILED',
-      });
+      return genericFailure();
     }
 
-    // Success — clear lockout counter
-    await userModel.resetAdminLoginAttempts(email);
+    // Success: clear the lockout counter and burn the welcome link after first use.
+    await userModel.resetAdminLoginAttempts(user.id);
+    if (usedSetupToken) {
+      await require('../config/db').query('UPDATE users SET setup_token_used_at = NOW() WHERE id = $1', [user.id]);
+    }
 
     // Use the real role from the DB (admin or master_admin)
     const payload = { email: user.email, id: user.id, role: user.role };
@@ -358,6 +366,9 @@ const loginAdmin = async (req, res, next) => {
     delete user.password_hash;
     delete user.passport_number;
     delete user.date_of_birth;
+    delete user.login_attempts;
+    delete user.locked_until;
+    delete user.setup_token_used_at;
 
     res.status(200).json({
       message:    'Admin login successful',
@@ -430,15 +441,16 @@ const registerAdmin = async (req, res, next) => {
         setupToken,
       });
     } catch (emailErr) {
-      console.error('Admin welcome email failed:', emailErr.message);
+      logger.error('Admin welcome email failed', { error: emailErr.message });
     }
+
+    // req.user is set when an existing admin adds another (not on first setup).
+    await userModel.logAuditEvent(req.user?.id ?? newUser.id, 'ADD_ADMIN', newUser.id, `Added ${assignedRole} ${email}`, req.ip);
 
     res.status(201).json({
       message:     `${assignedRole === 'master_admin' ? 'Boss Admin' : 'Admin'} account created successfully.`,
       user:        newUser,
       token:       accessToken,
-      setup_token: setupToken,
-      login_url:   loginUrl,
     });
   } catch (error) {
     if (error.code === '23505') {
@@ -549,7 +561,7 @@ const register = async (req, res, next) => {
  */
 const adminRegistrationStatus = async (req, res, next) => {
   try {
-    const max    = parseInt(process.env.BOSS_ADMIN_MAX || '3', 10);
+    const max    = parseInt(process.env.BOSS_ADMIN_MAX || '1', 10);
     const result = await require('../config/db').query(
       "SELECT COUNT(*) FROM users WHERE role = 'master_admin'"
     );
@@ -576,8 +588,8 @@ const changeAdminPassword = async (req, res, next) => {
     if (!current_password || !new_password) {
       return res.status(400).json({ error: 'current_password and new_password are required.' });
     }
-    if (new_password.length < 8) {
-      return res.status(400).json({ error: 'New password must be at least 8 characters.' });
+    if (new_password.length < 12) {
+      return res.status(400).json({ error: 'New password must be at least 12 characters.' });
     }
 
     const user = await userModel.findAdminByEmail(req.user.email);

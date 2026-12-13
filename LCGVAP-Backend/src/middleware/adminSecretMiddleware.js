@@ -23,6 +23,7 @@
 const { verifyAccessToken } = require('../utils/jwtUtils');
 const db = require('../config/db');
 const crypto = require('crypto');
+const logger = require('../utils/logger');
 
 const requireAdminSecret = async (req, res, next) => {
   // ── Layer 2: Existing master_admin JWT ──────────────────────
@@ -31,9 +32,13 @@ const requireAdminSecret = async (req, res, next) => {
     if (authHeader && authHeader.startsWith('Bearer ')) {
       const token   = authHeader.split(' ')[1];
       const decoded = verifyAccessToken(token);
-      if (decoded && decoded.role === 'master_admin') {
-        req.user = decoded;
-        return next(); // ← existing master admin — allow through
+      if (decoded && decoded.role === 'master_admin' && decoded.id) {
+        // Confirm they are still a master admin right now, not just when the token was issued.
+        const { rows } = await db.query('SELECT role, archived_at FROM users WHERE id = $1', [decoded.id]);
+        if (rows[0] && rows[0].role === 'master_admin' && !rows[0].archived_at) {
+          req.user = decoded;
+          return next(); // existing master admin: allow through
+        }
       }
     }
   } catch (_) {
@@ -45,7 +50,7 @@ const requireAdminSecret = async (req, res, next) => {
   const expectedSecret = process.env.ADMIN_CREATION_SECRET;
 
   if (!expectedSecret) {
-    console.error('CRITICAL: ADMIN_CREATION_SECRET is not set in .env');
+    logger.error('CRITICAL: ADMIN_CREATION_SECRET is not set in .env');
     return res.status(503).json({ error: 'Admin registration is not configured.' });
   }
 
@@ -64,7 +69,9 @@ const requireAdminSecret = async (req, res, next) => {
 
   // ── Cap check: max BOSS_ADMIN_MAX master_admins allowed ─────
   try {
-    const max    = parseInt(process.env.BOSS_ADMIN_MAX || '3', 10);
+    // Default 1: the secret only works until the first master admin exists.
+    // After that, new administrators are added from the Administrators page.
+    const max    = parseInt(process.env.BOSS_ADMIN_MAX || '1', 10);
     const result = await db.query("SELECT COUNT(*) FROM users WHERE role = 'master_admin'");
     const count  = parseInt(result.rows[0].count, 10);
     if (count >= max) {
@@ -74,7 +81,7 @@ const requireAdminSecret = async (req, res, next) => {
       });
     }
   } catch (err) {
-    console.error('Cap check failed:', err.message);
+    logger.error('Cap check failed', { error: err.message });
     return res.status(503).json({
       error: 'Unable to validate admin registration limits. Please try again.',
       code: 'ADMIN_CAP_CHECK_FAILED',

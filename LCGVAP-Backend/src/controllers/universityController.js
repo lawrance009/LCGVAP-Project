@@ -28,16 +28,6 @@ const getDepartmentsByUniversity = async (req, res, next) => {
     }
 };
 
-const getAdvisorsByDepartment = async (req, res, next) => {
-    try {
-        const { id } = req.params;
-        const advisors = await universityModel.getAdvisorsByDepartment(id);
-        res.json(advisors);
-    } catch (error) {
-        next(error);
-    }
-};
-
 const createUniversity = async (req, res, next) => {
     try {
         const { name, acronym, country, logo_url, website_url, short_description, is_featured, display_order } = req.body;
@@ -91,7 +81,6 @@ module.exports = {
     getAllUniversities,
     getFeaturedUniversities,
     getDepartmentsByUniversity,
-    getAdvisorsByDepartment,
     createUniversity,
     updateUniversity,
     deleteUniversity

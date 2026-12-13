@@ -5,6 +5,12 @@ const path = require('path');
 const fs = require('fs');
 const authenticate = require('../middleware/authMiddleware');
 const isAdmin = require('../middleware/adminMiddleware');
+const crypto = require('crypto');
+const logger = require('../utils/logger');
+const { checkUploadedFiles, EXTENSION_FOR_MIME } = require('../middleware/uploadMiddleware');
+
+// Random name plus an extension taken from the checked MIME type (never the client's filename).
+const safeName = (file) => `${crypto.randomBytes(16).toString('hex')}${EXTENSION_FOR_MIME[file.mimetype] || '.bin'}`;
 
 // Create uploads directories if they don't exist
 const universitiesDir = path.join(__dirname, '../../uploads/universities');
@@ -22,11 +28,7 @@ const storageUniversities = multer.diskStorage({
     destination: (req, file, cb) => {
         cb(null, universitiesDir);
     },
-    filename: (req, file, cb) => {
-        const safeOriginal = path.basename(file.originalname).replace(/[^a-zA-Z0-9._-]/g, '_');
-        const uniqueName = `${Date.now()}-${safeOriginal}`;
-        cb(null, uniqueName);
-    }
+    filename: (req, file, cb) => cb(null, safeName(file))
 });
 
 // Configure multer for graduates file uploads
@@ -34,11 +36,7 @@ const storageGraduates = multer.diskStorage({
     destination: (req, file, cb) => {
         cb(null, graduatesDir);
     },
-    filename: (req, file, cb) => {
-        const safeOriginal = path.basename(file.originalname).replace(/[^a-zA-Z0-9._-]/g, '_');
-        const uniqueName = `${Date.now()}-${safeOriginal}`;
-        cb(null, uniqueName);
-    }
+    filename: (req, file, cb) => cb(null, safeName(file))
 });
 
 // Common file filter for images
@@ -68,7 +66,7 @@ const uploadGraduates = multer({
 });
 
 // Upload university logo endpoint
-router.post('/logo', authenticate, isAdmin, uploadUniversities.single('file'), (req, res) => {
+router.post('/logo', authenticate, isAdmin, uploadUniversities.single('file'), checkUploadedFiles, (req, res) => {
     try {
         if (!req.file) {
             return res.status(400).json({ error: 'No file uploaded' });
@@ -77,13 +75,13 @@ router.post('/logo', authenticate, isAdmin, uploadUniversities.single('file'), (
         const fileUrl = `uploads/universities/${req.file.filename}`;
         res.json({ url: fileUrl });
     } catch (error) {
-        console.error('Upload error:', error);
+        logger.error('Upload error', { error: error?.message || String(error) });
         res.status(500).json({ error: 'Failed to upload file' });
     }
 });
 
 // Upload graduate photo endpoint
-router.post('/graduate-photo', authenticate, isAdmin, uploadGraduates.single('file'), (req, res) => {
+router.post('/graduate-photo', authenticate, isAdmin, uploadGraduates.single('file'), checkUploadedFiles, (req, res) => {
     try {
         if (!req.file) {
             return res.status(400).json({ error: 'No file uploaded' });
@@ -92,7 +90,7 @@ router.post('/graduate-photo', authenticate, isAdmin, uploadGraduates.single('fi
         const fileUrl = `uploads/graduates/${req.file.filename}`;
         res.json({ url: fileUrl });
     } catch (error) {
-        console.error('Upload error:', error);
+        logger.error('Upload error', { error: error?.message || String(error) });
         res.status(500).json({ error: 'Failed to upload file' });
     }
 });

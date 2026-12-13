@@ -12,8 +12,8 @@ router.get('/', newsController.getNews);
 router.get('/:id', newsController.getNewsById);
 
 // Protected Admin Routes (Create/Delete)
-router.post('/', authenticate, isAdmin, upload.single('image'), validate(createNewsSchema), newsController.createNews);
-router.put('/:id', authenticate, isAdmin, upload.single('image'), validate(createNewsSchema.partial()), newsController.updateNews);
+router.post('/', authenticate, isAdmin, upload.single('image'), upload.checkUploadedFiles, validate(createNewsSchema), newsController.createNews);
+router.put('/:id', authenticate, isAdmin, upload.single('image'), upload.checkUploadedFiles, validate(createNewsSchema.partial()), newsController.updateNews);
 router.delete('/:id', authenticate, isAdmin, newsController.deleteNews);
 
 module.exports = router;
