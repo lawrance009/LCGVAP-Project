@@ -89,6 +89,10 @@
   --animate-rise: rise 520ms var(--ease-out-quart) both;
   --animate-tick: tick 360ms var(--ease-out-quart) both;
   --animate-settle: settle 1400ms var(--ease-out-quart) both;
+  /* Headline words rise from behind a mask. CSS, not JS, so the text is never
+     left hidden when the main thread is busy or the tab is in the background.
+     Per-word delays are set inline. */
+  --animate-word: word 600ms var(--ease-out-quart) both;
   /* Hero photos: the incoming slide always enters from the right and the
      outgoing one leaves to the left, including the wrap from last to first. */
   --animate-slide-in: slide-in 1100ms var(--ease-out-quart) both;
@@ -119,6 +123,15 @@
     }
     to {
       opacity: 1;
+      transform: none;
+    }
+  }
+
+  @keyframes word {
+    from {
+      transform: translateY(105%);
+    }
+    to {
       transform: none;
     }
   }

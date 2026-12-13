@@ -44,13 +44,13 @@ export default function useAutoReveal(rootSelector = '#main') {
       prepared.add(el);
       pending.add(el);
       el.style.opacity = '0';
-      el.style.transform = 'translateY(28px)';
+      el.style.transform = 'translateY(12px)';
       return true;
     };
 
     const reveal = (el, delay = 0) => {
       pending.delete(el);
-      return animate(el, { opacity: [0, 1], transform: ['translateY(28px)', 'translateY(0px)'] }, { duration: 0.8, delay, ease: EASE });
+      return animate(el, { opacity: [0, 1], transform: ['translateY(12px)', 'translateY(0px)'] }, { duration: 0.45, delay, ease: EASE });
     };
 
     const scan = () => {
@@ -68,7 +68,7 @@ export default function useAutoReveal(rootSelector = '#main') {
           const items = [...group.children].slice(0, ITEM_LIMIT).filter(prepare);
           if (!items.length) return;
           cleanups.push(inView(group, () => {
-            items.forEach((item, i) => reveal(item, i * 0.08));
+            items.forEach((item, i) => reveal(item, i * 0.05));
           }, { amount: 0.15 }));
         });
       });

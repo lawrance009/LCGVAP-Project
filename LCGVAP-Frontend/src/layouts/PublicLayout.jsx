@@ -1,13 +1,11 @@
 import { Outlet, useLocation } from 'react-router-dom';
-import { MotionConfig, motion } from 'framer-motion';
+import { MotionConfig } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
 import Navbar from '../components/Navbar';
 import SiteFooter from '../components/SiteFooter';
 import VeteranAssistantChat from '../components/VeteranAssistantChat';
 import useSmoothScroll from '../components/motion/useSmoothScroll';
 import useAutoReveal from '../components/motion/useAutoReveal';
-
-const MotionDiv = motion.div;
 
 const PublicLayout = () => {
   const { user, logout } = useAuth();
@@ -30,15 +28,11 @@ const PublicLayout = () => {
         <Navbar user={user} logout={logout} />
 
         <main id="main" tabIndex={-1} className="flex-1 focus:outline-none">
-          {/* Each page fades up as it arrives. */}
-          <MotionDiv
-            key={location.pathname}
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-          >
+          {/* Each page fades in briefly as it arrives. CSS, not JS, so a busy
+              main thread can never leave the page invisible. */}
+          <div key={location.pathname} className="animate-swap">
             <Outlet />
-          </MotionDiv>
+          </div>
         </main>
 
         <SiteFooter />

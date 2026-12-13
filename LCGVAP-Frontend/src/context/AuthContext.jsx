@@ -23,6 +23,8 @@ import Swal from 'sweetalert2';
 
 const AuthContext = createContext();
 
+// Hook lives beside its provider on purpose; only costs a full reload on edit in dev.
+// eslint-disable-next-line react-refresh/only-export-components
 export const useAuth = () => useContext(AuthContext);
 
 export const AuthProvider = ({ children }) => {

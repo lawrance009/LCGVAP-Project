@@ -10,21 +10,15 @@ import CountUpNumber from './CountUpNumber';
 import { FALLBACK_SLIDES } from './homeContent';
 
 const MotionDiv = motion.div;
-const MotionP = motion.p;
-const MotionSpan = motion.span;
 
 const SLIDE_INTERVAL_MS = 7000;
 
-const EASE = [0.22, 1, 0.36, 1];
 const HEADLINE = 'Liberian graduates of Cyprus universities, verified one by one.';
 
 // Hero entrance: the headline rises word by word from behind a mask, then the
-// copy, search and counts follow in order.
-const fadeUp = (delay) => ({
-  initial: { opacity: 0, y: 24 },
-  animate: { opacity: 1, y: 0 },
-  transition: { duration: 0.8, delay, ease: EASE },
-});
+// copy, search and counts follow in order. Plain CSS animations (index.css),
+// so the hero never sits blank waiting on JavaScript.
+const rise = (delayMs) => ({ className: 'animate-rise', style: { animationDelay: `${delayMs}ms` } });
 
 // A small count reads as "nearly empty", so the verified count only appears
 // once the register is substantial. Universities and departments always show.
@@ -81,27 +75,22 @@ export default function HeroSection({ slides, stats, statsLoading }) {
           >
             {HEADLINE.split(' ').map((word, i) => (
               <span key={i} aria-hidden="true" className="inline-block overflow-hidden pb-[0.12em] align-top">
-                <MotionSpan
-                  className="inline-block"
-                  initial={{ y: '105%' }}
-                  animate={{ y: '0%' }}
-                  transition={{ duration: 0.9, delay: 0.1 + i * 0.06, ease: EASE }}
-                >
+                <span className="inline-block animate-word" style={{ animationDelay: `${60 + i * 40}ms` }}>
                   {word}&nbsp;
-                </MotionSpan>
+                </span>
               </span>
             ))}
           </h1>
-          <MotionP {...fadeUp(0.65)} className="mt-5 max-w-xl text-lead text-canton-100">
+          <p {...rise(350)} className="mt-5 max-w-xl animate-rise text-lead text-canton-100">
             The official register of the {BRAND.fullName}. Every record is checked against the
             graduate&apos;s degree documents before it is published.
-          </MotionP>
+          </p>
 
-          <MotionDiv {...fadeUp(0.8)}>
+          <div {...rise(450)}>
             <RegisterSearch />
-          </MotionDiv>
+          </div>
 
-          <MotionP {...fadeUp(0.92)} className="mt-5 text-body text-canton-100">
+          <p {...rise(520)} className="mt-5 animate-rise text-body text-canton-100">
             Graduated from a university in Cyprus?{' '}
             <Link
               to="/register"
@@ -109,11 +98,11 @@ export default function HeroSection({ slides, stats, statsLoading }) {
             >
               Get verified
             </Link>
-          </MotionP>
+          </p>
 
-          <MotionDiv {...fadeUp(1.05)}>
+          <div {...rise(600)}>
             <RegisterCounts stats={stats} loading={statsLoading} />
-          </MotionDiv>
+          </div>
         </MotionDiv>
       </Container>
 
@@ -128,10 +117,10 @@ export default function HeroSection({ slides, stats, statsLoading }) {
           <MotionDiv
             className="absolute -inset-y-[8%] inset-x-0"
             style={{ y: photoY }}
-            initial={{ scale: 1.12, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={{ duration: 1.6, ease: EASE }}
           >
+            {/* Settle-in zoom lives on its own layer so it never fights the
+                parallax transform on the wrapper. */}
+            <div className="absolute inset-0 animate-settle">
             {activeSlides.map((slide, idx) => {
               const isCurrent = idx === rotation.index;
               const isLeaving = idx === rotation.previous && !isCurrent;
@@ -160,6 +149,7 @@ export default function HeroSection({ slides, stats, statsLoading }) {
                 />
               );
             })}
+            </div>
           </MotionDiv>
         </div>
 
