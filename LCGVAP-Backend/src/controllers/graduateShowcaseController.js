@@ -1,4 +1,5 @@
 const GraduateShowcaseModel = require('../models/graduateShowcaseModel');
+const logger = require('../utils/logger');
 
 class GraduateShowcaseController {
     // Get all featured graduates (public - for homepage slider)
@@ -7,7 +8,7 @@ class GraduateShowcaseController {
             const graduates = await GraduateShowcaseModel.getAllFeatured();
             res.json(graduates);
         } catch (error) {
-            console.error('Error fetching featured graduates:', error);
+            logger.error('Error fetching featured graduates', { error: error?.message || String(error) });
             res.status(500).json({ message: 'Error fetching featured graduates' });
         }
     }
@@ -18,7 +19,7 @@ class GraduateShowcaseController {
             const graduates = await GraduateShowcaseModel.getAll();
             res.json(graduates);
         } catch (error) {
-            console.error('Error fetching graduates:', error);
+            logger.error('Error fetching graduates', { error: error?.message || String(error) });
             res.status(500).json({ message: 'Error fetching graduates' });
         }
     }
@@ -35,7 +36,7 @@ class GraduateShowcaseController {
             
             res.json(graduate);
         } catch (error) {
-            console.error('Error fetching graduate:', error);
+            logger.error('Error fetching graduate', { error: error?.message || String(error) });
             res.status(500).json({ message: 'Error fetching graduate' });
         }
     }
@@ -65,7 +66,7 @@ class GraduateShowcaseController {
 
             res.status(201).json({ message: 'Graduate added to showcase', graduate });
         } catch (error) {
-            console.error('Error creating graduate:', error);
+            logger.error('Error creating graduate', { error: error?.message || String(error) });
             res.status(500).json({ message: 'Error creating graduate' });
         }
     }
@@ -84,7 +85,7 @@ class GraduateShowcaseController {
 
             res.json({ message: 'Graduate updated', graduate });
         } catch (error) {
-            console.error('Error updating graduate:', error);
+            logger.error('Error updating graduate', { error: error?.message || String(error) });
             res.status(500).json({ message: 'Error updating graduate' });
         }
     }
@@ -101,7 +102,7 @@ class GraduateShowcaseController {
 
             res.json({ message: 'Graduate removed from showcase', graduate });
         } catch (error) {
-            console.error('Error deleting graduate:', error);
+            logger.error('Error deleting graduate', { error: error?.message || String(error) });
             res.status(500).json({ message: 'Error deleting graduate' });
         }
     }

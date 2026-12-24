@@ -75,7 +75,8 @@ const SiteFooter = () => (
     </Container>
 
     <div className="border-t border-paper/15">
-      <Container className="flex flex-col gap-2 pt-5 pb-24 text-caption text-canton-300 sm:flex-row sm:justify-between sm:pb-5">
+      {/* Both lines sit on the left: the fixed assistant button covers the bottom-right corner. */}
+      <Container className="flex flex-col gap-2 pt-5 pb-24 text-caption text-canton-300 sm:flex-row sm:gap-8 sm:pb-5">
         <p>
           © {new Date().getFullYear()} {BRAND.portalName}
         </p>

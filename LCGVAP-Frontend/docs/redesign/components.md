@@ -99,3 +99,22 @@ the native input stays in the DOM (keyboard, screen readers, mobile pickers). In
   `children` slot). Use on every public page except Home.
 - `components/MenuIcon.jsx`: long/short/long menu icon that folds into an X.
 - `components/SiteFooter.jsx`, `components/Navbar.jsx`: the public shell.
+
+## Admin kit — `src/components/admin`
+
+Import from the barrel: `import { DataTable, AdminDialog } from '../../components/admin';`
+
+| Piece | Use |
+|---|---|
+| `adminNav.js` | Single source for the admin navigation, breadcrumb and role labels |
+| `AdminPageHeader` | Page title (`text-heading`), optional count and actions |
+| `AdminSection` | Bordered panel with a title row; `flush` for edge-to-edge tables |
+| `DataTable` | Every admin list: sticky header, tabular numbers, hover tint, skeleton rows, empty state, `hideBelow` per column |
+| `TableToolbar` | Search box plus filter controls above a table |
+| `RowActions` | Edit / Delete (or custom) buttons that name the record for screen readers |
+| `AdminDialog` | Create/edit form modal: focus trap, Esc, scroll lock, footer with Cancel + submit |
+| `StatTile` | Dashboard figure; `emphasis` adds the red rule for "needs action" |
+| `Toggle` | `role="switch"` on/off control |
+| `confirmAction`, `promptReason`, `notifySuccess`, `notifyError` | SweetAlert2 wrappers with explicit verbs; `danger: true` styles the confirm red |
+| `openProtectedFile` | Opens a stored certificate/upload through a signed URL |
+| `useObjectUrl` | Preview URL for a chosen file, revoked automatically |

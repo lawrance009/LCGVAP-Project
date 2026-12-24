@@ -1,205 +1,211 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { AlertCircle, Eye, EyeOff, KeyRound, Lock, Mail } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
-import Swal from 'sweetalert2';
-import { motion } from 'framer-motion';
-import { Shield, Lock, Mail } from 'lucide-react';
+import logo from '../assets/logo.jpeg';
+import { BRAND } from '../constants/branding';
+import { Button, Field, Input } from '../components/ui';
+
+const errorMessageFor = (error) => {
+  const status = error.response?.status;
+  const message = error.response?.data?.error;
+  if (status === 423) return message || 'This account is locked. Try again later.';
+  if (status === 429) return message || 'Too many attempts. Please wait before trying again.';
+  if (!error.response) return 'Cannot reach the server. Check your connection and try again.';
+  return message || 'The email or password is incorrect.';
+};
 
 const AdminLogin = () => {
-    const [searchParams] = useSearchParams();
-    const [formData, setFormData] = useState({
-        email: '',
-        password: '',
-        setup_token: ''
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const { setAuth } = useAuth();
+
+  const [form, setForm] = useState({
+    email: searchParams.get('email') || '',
+    password: '',
+    setup_token: searchParams.get('setup_token') || '',
+  });
+  const [useToken, setUseToken] = useState(Boolean(searchParams.get('setup_token')));
+  const [showPassword, setShowPassword] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const errorRef = useRef(null);
+
+  const handleChange = (event) => {
+    setForm((prev) => ({ ...prev, [event.target.name]: event.target.value }));
+    if (error) setError('');
+  };
+
+  const performLogin = async (payload) => {
+    const response = await api.post('/auth/admin/login', payload);
+    const { token, user } = response.data;
+    setAuth(user, token);
+    navigate('/patron/dashboard', { replace: true });
+  };
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    setLoading(true);
+    setError('');
+
+    const payload = { email: form.email.trim() };
+    if (useToken) payload.setup_token = form.setup_token.trim();
+    else payload.password = form.password;
+
+    try {
+      await performLogin(payload);
+    } catch (err) {
+      setError(errorMessageFor(err));
+      setLoading(false);
+    }
+  };
+
+  // Welcome-email links carry ?email=…&setup_token=… and sign in directly.
+  useEffect(() => {
+    const setupToken = searchParams.get('setup_token');
+    const email = searchParams.get('email');
+    if (!setupToken || !email) return undefined;
+
+    // Take the token out of the address bar and history straight away, so it
+    // is not left in browser history, bookmarks or screenshots.
+    window.history.replaceState(null, '', window.location.pathname);
+
+    let cancelled = false;
+    setLoading(true);
+    performLogin({ email, setup_token: setupToken }).catch((err) => {
+      if (cancelled) return;
+      setError(err.response?.data?.error || 'This sign-in link has expired or is invalid.');
+      setLoading(false);
     });
-    const [loading, setLoading] = useState(false);
-    const navigate = useNavigate();
-    const { setAuth } = useAuth();
+    return () => { cancelled = true; };
+    // Runs once for the link the page was opened with.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-    useEffect(() => {
-        const setupToken = searchParams.get('setup_token');
-        const email = searchParams.get('email');
-        if (setupToken) {
-            setFormData((prev) => ({
-                ...prev,
-                setup_token: setupToken,
-                email: email || prev.email,
-            }));
-        }
-    }, [searchParams]);
+  useEffect(() => {
+    if (error) errorRef.current?.focus();
+  }, [error]);
 
-    const handleChange = (e) => {
-        setFormData({ ...formData, [e.target.name]: e.target.value });
-    };
-
-    const performLogin = async (payload) => {
-        const response = await api.post('/auth/admin/login', payload);
-        const { token, user } = response.data;
-        setAuth(user, token);
-
-        Swal.fire({
-            title: 'Welcome, Admin',
-            text: 'Authentication successful',
-            icon: 'success',
-            timer: 1500,
-            showConfirmButton: false
-        });
-
-        navigate('/patron/dashboard');
-    };
-
-    const handleLogin = async (e) => {
-        e.preventDefault();
-        setLoading(true);
-
-        try {
-            const payload = { email: formData.email };
-            if (formData.setup_token?.trim()) {
-                payload.setup_token = formData.setup_token.trim();
-            } else {
-                payload.password = formData.password;
-            }
-
-            await performLogin(payload);
-        } catch (error) {
-            console.error('Admin Login Error:', error);
-            const status  = error.response?.status;
-            const message = error.response?.data?.error || 'Invalid credentials';
-
-            Swal.fire({
-                title: status === 423 ? '🔒 Account Locked' : 'Access Denied',
-                text:  message,
-                icon:  status === 423 ? 'warning' : 'error',
-                confirmButtonColor: '#1e40af'
-            });
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    useEffect(() => {
-        const setupToken = searchParams.get('setup_token');
-        const email = searchParams.get('email');
-        if (!setupToken || !email) return;
-
-        let cancelled = false;
-        (async () => {
-            setLoading(true);
-            try {
-                if (!cancelled) {
-                    await performLogin({ email, setup_token: setupToken });
-                }
-            } catch (error) {
-                if (!cancelled) {
-                    const message = error.response?.data?.error || 'Login link expired or invalid.';
-                    Swal.fire('Access Denied', message, 'error');
-                }
-            } finally {
-                if (!cancelled) setLoading(false);
-            }
-        })();
-
-        return () => { cancelled = true; };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
-
-    return (
-        <div className="min-h-screen bg-white flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8 relative" style={{
-            backgroundImage: `linear-gradient(rgba(229, 231, 235, 0.3) 1px, transparent 1px),
-                             linear-gradient(90deg, rgba(229, 231, 235, 0.3) 1px, transparent 1px)`,
-            backgroundSize: '40px 40px'
-        }}>
-            <motion.div
-                initial={{ opacity: 0, y: 30 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="max-w-lg w-full"
-            >
-                <div className="mb-12">
-                    <div className="flex justify-center mb-8">
-                        <div className="p-6 bg-gray-900">
-                            <Shield className="h-16 w-16 text-white" />
-                        </div>
-                    </div>
-                    <div className="h-1 w-16 bg-indigo-600 mb-6 mx-auto"></div>
-                    <h2 className="text-center text-4xl sm:text-5xl font-black text-gray-900 tracking-tight leading-tight">
-                        Admin Portal
-                    </h2>
-                    <p className="mt-4 text-center text-xs font-bold text-gray-500 uppercase tracking-[0.2em]">
-                        Secure Government Access Only
-                    </p>
-                </div>
-
-                <form className="space-y-8" onSubmit={handleLogin}>
-                    <div className="space-y-6">
-                        <div>
-                            <label className="text-xs font-bold text-gray-900 uppercase tracking-[0.15em] mb-3 block">Email</label>
-                            <div className="relative">
-                                <div className="absolute inset-y-0 left-0 pl-6 flex items-center pointer-events-none">
-                                    <Mail className="h-5 w-5 text-gray-400" />
-                                </div>
-                                <input
-                                    name="email"
-                                    type="email"
-                                    required
-                                    value={formData.email}
-                                    onChange={handleChange}
-                                    className="block w-full pl-16 pr-6 py-5 border-2 border-gray-200 placeholder-gray-400 text-gray-900 text-lg focus:outline-none focus:border-indigo-600 transition-all bg-white"
-                                    placeholder="admin@example.com"
-                                />
-                            </div>
-                        </div>
-
-                        <div>
-                            <label className="text-xs font-bold text-gray-900 uppercase tracking-[0.15em] mb-3 block">Password</label>
-                            <div className="relative">
-                                <div className="absolute inset-y-0 left-0 pl-6 flex items-center pointer-events-none">
-                                    <Lock className="h-5 w-5 text-gray-400" />
-                                </div>
-                                <input
-                                    name="password"
-                                    type="password"
-                                    value={formData.password}
-                                    onChange={handleChange}
-                                    className="block w-full pl-16 pr-6 py-5 border-2 border-gray-200 placeholder-gray-400 text-gray-900 text-lg focus:outline-none focus:border-indigo-600 transition-all bg-white"
-                                    placeholder="Your account password"
-                                />
-                            </div>
-                        </div>
-
-                        <div>
-                            <label className="text-xs font-bold text-gray-900 uppercase tracking-[0.15em] mb-3 block">Setup Token (from email)</label>
-                            <input
-                                name="setup_token"
-                                type="text"
-                                value={formData.setup_token}
-                                onChange={handleChange}
-                                className="block w-full px-6 py-4 border-2 border-gray-200 placeholder-gray-400 text-gray-900 text-sm focus:outline-none focus:border-indigo-600 transition-all bg-white font-mono"
-                                placeholder="Optional — paste one-time token from welcome email"
-                            />
-                            <p className="text-xs text-gray-500 mt-2">Use your password, or paste the setup token from your welcome email.</p>
-                        </div>
-                    </div>
-
-                    <div className="pt-4">
-                        <button
-                            type="submit"
-                            disabled={loading}
-                            className={`w-full flex justify-center py-6 px-6 text-xs font-bold uppercase tracking-[0.2em] text-white ${loading ? 'bg-gray-400' : 'bg-gray-900 hover:bg-indigo-600'} transition-all`}
-                        >
-                            {loading ? 'Authenticating...' : 'Authorize Access'}
-                        </button>
-                    </div>
-                </form>
-
-                <div className="mt-12 pt-8 border-t-2 border-gray-100 text-center">
-                    <p className="text-xs font-bold text-gray-400 uppercase tracking-[0.15em]">
-                        Authorized Personnel Only
-                    </p>
-                </div>
-            </motion.div>
+  return (
+    <div className="flex min-h-screen flex-col bg-wash">
+      <header className="border-b border-line bg-paper">
+        <div className="mx-auto flex h-16 max-w-page items-center justify-between px-4 sm:px-6 lg:px-8">
+          <Link to="/" className="flex items-center gap-3 rounded-doc">
+            <img src={logo} alt="" width="36" height="36" className="size-9 rounded-full object-cover" />
+            <span className="font-display text-title font-semibold text-ink">{BRAND.shortName}</span>
+          </Link>
+          <Link to="/" className="text-caption font-semibold text-primary hover:underline underline-offset-4">
+            Back to the public site
+          </Link>
         </div>
-    );
+      </header>
+
+      <main className="flex flex-1 items-center justify-center px-4 py-12 sm:py-16">
+        <div className="w-full max-w-md">
+          <div className="rounded-panel border border-line bg-paper">
+            <div className="p-6 sm:p-10">
+              <div className="flex size-12 items-center justify-center rounded-panel bg-tint text-primary">
+                <Lock className="size-6" strokeWidth={1.75} aria-hidden="true" />
+              </div>
+              <h1 className="mt-5 font-display text-heading font-semibold sm:text-headline text-ink">Administrator sign in</h1>
+              <p className="mt-2 text-body text-muted">
+                Manage the register, review degrees and publish site content.
+              </p>
+
+              {error && (
+                <div
+                  ref={errorRef}
+                  tabIndex={-1}
+                  role="alert"
+                  className="mt-6 flex gap-3 rounded-doc border border-danger/30 bg-danger-soft p-4 text-caption text-danger focus:outline-none"
+                >
+                  <AlertCircle className="mt-0.5 size-4 shrink-0" strokeWidth={2} aria-hidden="true" />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleSubmit} className="mt-8 space-y-6">
+                <Field label="Email address" required>
+                  <div className="relative">
+                    <Mail className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted" strokeWidth={1.75} aria-hidden="true" />
+                    <Input
+                      name="email"
+                      type="email"
+                      autoComplete="username"
+                      required
+                      value={form.email}
+                      onChange={handleChange}
+                      className="pl-11"
+                    />
+                  </div>
+                </Field>
+
+                {useToken ? (
+                  <Field label="Setup token" hint="The one-time token from your welcome email." required>
+                    <div className="relative">
+                      <KeyRound className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted" strokeWidth={1.75} aria-hidden="true" />
+                      <Input
+                        name="setup_token"
+                        autoComplete="one-time-code"
+                        spellCheck={false}
+                        required
+                        value={form.setup_token}
+                        onChange={handleChange}
+                        className="pl-11"
+                      />
+                    </div>
+                  </Field>
+                ) : (
+                  <Field label="Password" required>
+                    <div className="relative">
+                      <Lock className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted" strokeWidth={1.75} aria-hidden="true" />
+                      <Input
+                        name="password"
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete="current-password"
+                        required
+                        value={form.password}
+                        onChange={handleChange}
+                        className="pr-12 pl-11"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        className="absolute top-1/2 right-1 flex size-10 -translate-y-1/2 items-center justify-center rounded-doc text-muted hover:bg-tint hover:text-ink"
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        aria-pressed={showPassword}
+                      >
+                        {showPassword
+                          ? <EyeOff className="size-5" strokeWidth={1.75} aria-hidden="true" />
+                          : <Eye className="size-5" strokeWidth={1.75} aria-hidden="true" />}
+                      </button>
+                    </div>
+                  </Field>
+                )}
+
+                <Button type="submit" size="lg" loading={loading} className="w-full">
+                  {loading ? 'Signing in' : 'Sign in'}
+                </Button>
+
+                <button
+                  type="button"
+                  onClick={() => { setUseToken((v) => !v); setError(''); }}
+                  className="text-caption font-semibold text-primary hover:underline underline-offset-4"
+                >
+                  {useToken ? 'Sign in with your password instead' : 'First time? Use your setup token'}
+                </button>
+              </form>
+            </div>
+          </div>
+
+          <p className="mt-6 text-center text-caption text-muted">
+            Restricted to authorised {BRAND.shortName} administrators. Sign-in attempts are recorded.
+          </p>
+        </div>
+      </main>
+    </div>
+  );
 };
 
 export default AdminLogin;

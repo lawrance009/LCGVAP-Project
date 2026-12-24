@@ -32,7 +32,7 @@ export default function ProcessSection() {
           </p>
         </div>
 
-        <ol ref={listRef} className="relative mt-12 md:mt-16 md:grid md:grid-cols-4 md:gap-6 lg:gap-8">
+        <ol ref={listRef} data-no-reveal className="relative mt-12 md:mt-16 md:grid md:grid-cols-4 md:gap-6 lg:gap-8">
           {/* Horizontal track (lg+), centre of first node to centre of last. */}
           <span aria-hidden="true" className="absolute top-7 right-[12.5%] left-[12.5%] hidden h-0.5 bg-line-strong md:block">
             <span

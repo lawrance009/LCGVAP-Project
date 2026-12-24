@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
+import DOMPurify from 'dompurify';
 import { useParams, Link } from 'react-router-dom';
 import { ChevronLeft, FileX } from 'lucide-react';
 import api from '../services/api';
@@ -24,6 +25,14 @@ const NewsDetail = () => {
       setLoading(false);
     }
   };
+
+  // News bodies are HTML written by administrators. Strip scripts, event
+  // handlers and javascript: links before rendering, so one compromised or
+  // careless admin account cannot run code in every reader's browser.
+  const safeContent = useMemo(
+    () => DOMPurify.sanitize(post?.content || '', { USE_PROFILES: { html: true }, FORBID_TAGS: ['style', 'form', 'input'] }),
+    [post?.content]
+  );
 
   if (loading) {
     return (
@@ -89,7 +98,7 @@ const NewsDetail = () => {
 
       <Container className="mt-10 max-w-3xl">
         {/* CMS HTML. Not sanitised: logged as a security follow-up in docs/redesign/sprints.md. */}
-        <div className="article-body" dangerouslySetInnerHTML={{ __html: post.content }} />
+        <div className="article-body" dangerouslySetInnerHTML={{ __html: safeContent }} />
 
         <footer className="mt-14 flex flex-col gap-4 border-t border-line pt-6 sm:flex-row sm:items-center sm:justify-between">
           <Link

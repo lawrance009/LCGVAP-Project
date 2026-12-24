@@ -1,352 +1,267 @@
-import { useState, useEffect } from 'react';
-import { Table, Button, Modal, Form, Input, Switch, InputNumber, Space, Popconfirm, message, Skeleton, Empty, Upload } from 'antd';
-import { DeleteOutlined, EditOutlined, UploadOutlined } from '@ant-design/icons';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Building2, ExternalLink, Plus } from 'lucide-react';
 import api from '../../services/api';
 import getFileUrl from '../../utils/getFileUrl';
+import { Button, Field, FileDrop, Input, Textarea } from '../../components/ui';
+import {
+  AdminDialog,
+  AdminPageHeader,
+  AdminSection,
+  DataTable,
+  RowActions,
+  TableToolbar,
+  Toggle,
+  confirmAction,
+  notifyError,
+  notifySuccess,
+} from '../../components/admin';
+import useObjectUrl from '../../components/admin/useObjectUrl';
+
+const emptyForm = {
+  name: '',
+  acronym: '',
+  country: 'Northern Cyprus',
+  website_url: '',
+  short_description: '',
+  is_featured: false,
+  display_order: 0,
+};
+
+const Logo = ({ src, name }) => (
+  <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-doc border border-line bg-paper">
+    {src
+      ? <img src={src} alt="" loading="lazy" className="size-full object-contain p-1" />
+      : <span className="font-display text-caption font-semibold text-primary">{name?.slice(0, 2).toUpperCase()}</span>}
+  </span>
+);
 
 const AdminUniversities = () => {
-    const [universities, setUniversities] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [modalVisible, setModalVisible] = useState(false);
-    const [editingId, setEditingId] = useState(null);
-    const [form] = Form.useForm();
-    const [logoFile, setLogoFile] = useState(null);
-    const [logoPreview, setLogoPreview] = useState(null);
-    const [existingLogoUrl, setExistingLogoUrl] = useState(null);
+  const [universities, setUniversities] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
 
-    useEffect(() => {
-        fetchUniversities();
-    }, []);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [form, setForm] = useState(emptyForm);
+  const [logoFile, setLogoFile] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const chosenLogoUrl = useObjectUrl(logoFile);
 
-    const fetchUniversities = async () => {
-        try {
-            setLoading(true);
-            const response = await api.get('/universities');
-            setUniversities(response.data);
-        } catch (error) {
-            console.error('Error fetching universities:', error);
-            message.error('Failed to load universities');
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const handleLogoChange = (e) => {
-        const file = e.file;
-        if (file.type.startsWith('image/')) {
-            setLogoFile(file);
-            setExistingLogoUrl(null); // Clear existing URL when new file is selected
-            const reader = new FileReader();
-            reader.onload = (event) => {
-                setLogoPreview(event.target.result);
-            };
-            reader.readAsDataURL(file);
-        } else {
-            message.error('Please upload an image file');
-        }
-    };
-
-    const handleAddClick = () => {
-        form.resetFields();
-        setLogoFile(null);
-        setLogoPreview(null);
-        setExistingLogoUrl(null);
-        setEditingId(null);
-        setModalVisible(true);
-    };
-
-    const handleEditClick = (record) => {
-        form.setFieldsValue({
-            name: record.name,
-            acronym: record.acronym,
-            country: record.country,
-            website_url: record.website_url,
-            short_description: record.short_description,
-            is_featured: record.is_featured || false,
-            display_order: record.display_order || 0
-        });
-        // Store the relative path for saving, but show the full URL for preview
-        setExistingLogoUrl(record.logo_url);
-        setLogoPreview(record.logo_url ? getFileUrl(record.logo_url) : null);
-        setLogoFile(null);
-        setEditingId(record.id);
-        setModalVisible(true);
-    };
-
-    const handleModalOk = async () => {
-        try {
-            const values = await form.validateFields();
-            
-            let logoUrl = existingLogoUrl;
-
-            // If a new file was selected, upload it
-            if (logoFile) {
-                logoUrl = await uploadLogo(logoFile);
-            }
-
-            const data = {
-                ...values,
-                logo_url: logoUrl || ''
-            };
-
-            if (editingId) {
-                await api.put(`/universities/${editingId}`, data);
-                message.success('University updated successfully');
-            } else {
-                await api.post('/universities', data);
-                message.success('University added successfully');
-            }
-
-            fetchUniversities();
-            setModalVisible(false);
-        } catch (error) {
-            console.error('Error saving university:', error);
-            message.error('Failed to save university');
-        }
-    };
-
-    const uploadLogo = async (file) => {
-        const formData = new FormData();
-        formData.append('file', file);
-        
-        try {
-            const response = await api.post('/upload/logo', formData);
-            return response.data.url;
-        } catch (error) {
-            console.error('Upload error:', error);
-            message.warning('Logo upload failed, but university can be saved');
-            return null;
-        }
-    };
-
-    const handleDelete = async (id) => {
-        try {
-            await api.delete(`/universities/${id}`);
-            message.success('University deleted successfully');
-            fetchUniversities();
-        } catch (error) {
-            console.error('Error deleting university:', error);
-            message.error('Failed to delete university');
-        }
-    };
-
-    const columns = [
-        {
-            title: 'Logo',
-            dataIndex: 'logo_url',
-            key: 'logo',
-            width: 100,
-            render: (logo) => logo ? (
-                <img src={getFileUrl(logo)} alt="logo" style={{ height: 40 }} />
-            ) : (
-                <span style={{ color: '#999' }}>No logo</span>
-            )
-        },
-        {
-            title: 'University Name',
-            dataIndex: 'name',
-            key: 'name',
-            width: 200,
-            sorter: (a, b) => a.name.localeCompare(b.name)
-        },
-        {
-            title: 'Acronym',
-            dataIndex: 'acronym',
-            key: 'acronym',
-            width: 100
-        },
-        {
-            title: 'Website',
-            dataIndex: 'website_url',
-            key: 'website',
-            width: 200,
-            render: (url) => url ? (
-                <a href={url} target="_blank" rel="noopener noreferrer">{url}</a>
-            ) : '-'
-        },
-        {
-            title: 'Featured',
-            dataIndex: 'is_featured',
-            key: 'featured',
-            width: 100,
-            render: (is_featured, record) => (
-                <Switch
-                    checked={is_featured}
-                    onChange={() => handleToggleFeatured(record.id, is_featured)}
-                />
-            )
-        },
-        {
-            title: 'Order',
-            dataIndex: 'display_order',
-            key: 'order',
-            width: 80,
-            sorter: (a, b) => a.display_order - b.display_order
-        },
-        {
-            title: 'Actions',
-            key: 'actions',
-            width: 120,
-            render: (_, record) => (
-                <Space size="small">
-                    <Button 
-                        type="primary" 
-                        icon={<EditOutlined />} 
-                        size="small"
-                        onClick={() => handleEditClick(record)}
-                    />
-                    <Popconfirm
-                        title="Delete University"
-                        description="Are you sure you want to delete this university?"
-                        onConfirm={() => handleDelete(record.id)}
-                        okText="Yes"
-                        cancelText="No"
-                    >
-                        <Button 
-                            danger 
-                            icon={<DeleteOutlined />} 
-                            size="small"
-                        />
-                    </Popconfirm>
-                </Space>
-            )
-        }
-    ];
-
-    const handleToggleFeatured = async (id, currentStatus) => {
-        try {
-            await api.put(`/universities/${id}`, { is_featured: !currentStatus });
-            message.success(`University ${!currentStatus ? 'featured' : 'unfeatured'} successfully`);
-            fetchUniversities();
-        } catch (error) {
-            console.error('Error updating university:', error);
-            message.error('Failed to update university');
-        }
-    };
-
-    if (loading) {
-        return <Skeleton active paragraph={{ rows: 10 }} />;
+  const load = useCallback(async () => {
+    try {
+      const { data } = await api.get('/universities');
+      setUniversities(Array.isArray(data) ? data : []);
+    } catch (error) {
+      notifyError(error, 'Universities could not be loaded.');
+    } finally {
+      setLoading(false);
     }
+  }, []);
 
-    return (
-        <div style={{ padding: '24px' }}>
-            <div style={{ marginBottom: '24px' }}>
-                <h1 style={{ marginBottom: '16px', fontSize: '24px', fontWeight: 'bold' }}>University Management</h1>
-                <Button type="primary" size="large" onClick={handleAddClick}>
-                    + Add University
-                </Button>
-            </div>
+  useEffect(() => { load(); }, [load]);
 
-            {universities.length === 0 ? (
-                <Empty description="No universities found" />
-            ) : (
-                <Table
-                    columns={columns}
-                    dataSource={universities}
-                    rowKey="id"
-                    pagination={{ pageSize: 10 }}
-                    scroll={{ x: 1200 }}
-                    bordered
-                />
-            )}
+  const visible = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return universities
+      .filter((u) => !term || `${u.name} ${u.acronym || ''} ${u.country || ''}`.toLowerCase().includes(term))
+      .sort((a, b) => Number(a.display_order || 0) - Number(b.display_order || 0) || a.name.localeCompare(b.name));
+  }, [universities, search]);
 
-            <Modal
-                title={editingId ? 'Edit University' : 'Add New University'}
-                open={modalVisible}
-                onOk={handleModalOk}
-                onCancel={() => setModalVisible(false)}
-                width={700}
-            >
-                <Form
-                    form={form}
-                    layout="vertical"
-                    initialValues={{ is_featured: false, display_order: 0 }}
-                >
-                    <Form.Item
-                        label="University Name"
-                        name="name"
-                        rules={[{ required: true, message: 'Please enter university name' }]}
-                    >
-                        <Input placeholder="E.g., Near East University" />
-                    </Form.Item>
+  const set = (key) => (event) => setForm((f) => ({ ...f, [key]: event.target.value }));
 
-                    <Form.Item
-                        label="Acronym"
-                        name="acronym"
-                        rules={[{ required: true, message: 'Please enter acronym' }]}
-                    >
-                        <Input placeholder="E.g., NEU" />
-                    </Form.Item>
+  const openDialog = (uni = null) => {
+    setEditing(uni);
+    setForm(uni
+      ? {
+        name: uni.name || '',
+        acronym: uni.acronym || '',
+        country: uni.country || '',
+        website_url: uni.website_url || '',
+        short_description: uni.short_description || '',
+        is_featured: Boolean(uni.is_featured),
+        display_order: uni.display_order || 0,
+      }
+      : emptyForm);
+    setLogoFile(null);
+    setDialogOpen(true);
+  };
+  const closeDialog = useCallback(() => setDialogOpen(false), []);
 
-                    <Form.Item
-                        label="Country"
-                        name="country"
-                        rules={[{ required: true, message: 'Please enter country' }]}
-                    >
-                        <Input placeholder="E.g., Cyprus" />
-                    </Form.Item>
+  const uploadLogo = async (file) => {
+    const body = new FormData();
+    body.append('file', file);
+    const { data } = await api.post('/upload/logo', body);
+    return data.url;
+  };
 
-                    <Form.Item
-                        label="Website URL"
-                        name="website_url"
-                        rules={[{ type: 'url', message: 'Please enter a valid URL' }]}
-                    >
-                        <Input placeholder="https://example.com" />
-                    </Form.Item>
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      let logoUrl = editing?.logo_url || '';
+      if (logoFile) logoUrl = await uploadLogo(logoFile);
+      const payload = { ...form, name: form.name.trim(), display_order: Number(form.display_order) || 0, logo_url: logoUrl || '' };
 
-                    <Form.Item
-                        label="Short Description"
-                        name="short_description"
-                    >
-                        <Input.TextArea rows={3} placeholder="Brief description of the university" />
-                    </Form.Item>
+      if (editing) await api.put(`/universities/${editing.id}`, payload);
+      else await api.post('/universities', payload);
+      notifySuccess(editing ? 'University updated' : 'University added');
+      setDialogOpen(false);
+      await load();
+    } catch (error) {
+      notifyError(error, 'The university could not be saved.');
+    } finally {
+      setSaving(false);
+    }
+  };
 
-                    <Form.Item
-                        label="University Logo"
-                    >
-                        <Upload
-                            maxCount={1}
-                            beforeUpload={(file) => {
-                                if (!file.type.startsWith('image/')) {
-                                    message.error('Please upload an image file');
-                                    return false;
-                                }
-                                handleLogoChange({ file });
-                                return false;
-                            }}
-                            customRequest={() => {}} // Prevent automatic upload
-                            accept="image/*"
-                            listType="picture"
-                        >
-                            <Button icon={<UploadOutlined />}>Click to Upload Logo</Button>
-                        </Upload>
-                    </Form.Item>
+  const toggleFeatured = async (uni) => {
+    const next = !uni.is_featured;
+    setUniversities((list) => list.map((u) => (u.id === uni.id ? { ...u, is_featured: next } : u)));
+    try {
+      await api.put(`/universities/${uni.id}`, { is_featured: next });
+      notifySuccess(next ? `${uni.acronym || uni.name} is featured on the home page` : `${uni.acronym || uni.name} is no longer featured`);
+    } catch (error) {
+      setUniversities((list) => list.map((u) => (u.id === uni.id ? { ...u, is_featured: !next } : u)));
+      notifyError(error, 'The university could not be updated.');
+    }
+  };
 
-                    {logoPreview && (
-                        <div style={{ marginBottom: '16px', padding: '12px', border: '1px solid #d9d9d9', borderRadius: '6px' }}>
-                            <p style={{ marginBottom: '8px', fontSize: '12px', color: '#666' }}>Logo Preview:</p>
-                            <img src={logoPreview} alt="preview" style={{ maxHeight: 100, maxWidth: '100%' }} onError={() => setLogoPreview(null)} />
-                        </div>
-                    )}
+  const handleDelete = async (uni) => {
+    const ok = await confirmAction({
+      title: `Delete ${uni.name}?`,
+      text: 'It is removed from registration and the home page. Departments that belong only to it may also be affected.',
+      confirmText: 'Delete university',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api.delete(`/universities/${uni.id}`);
+      setUniversities((list) => list.filter((u) => u.id !== uni.id));
+      notifySuccess('University deleted');
+    } catch (error) {
+      notifyError(error, 'The university could not be deleted.');
+    }
+  };
 
-                    <Form.Item
-                        label="Featured on Homepage"
-                        name="is_featured"
-                        valuePropName="checked"
-                    >
-                        <Switch />
-                    </Form.Item>
-
-                    <Form.Item
-                        label="Display Order"
-                        name="display_order"
-                    >
-                        <InputNumber min={0} placeholder="0" />
-                    </Form.Item>
-                </Form>
-            </Modal>
+  const columns = [
+    {
+      key: 'name',
+      header: 'University',
+      render: (u) => (
+        <div className="flex min-w-0 items-center gap-3">
+          <Logo src={u.logo_url ? getFileUrl(u.logo_url) : null} name={u.acronym || u.name} />
+          <div className="min-w-0">
+            <p className="max-w-80 truncate font-semibold">{u.name}</p>
+            <p className="truncate text-muted">{[u.acronym, u.country].filter(Boolean).join(', ') || 'No details'}</p>
+          </div>
         </div>
-    );
+      ),
+    },
+    {
+      key: 'website',
+      header: 'Website',
+      hideBelow: 'lg',
+      render: (u) => (u.website_url
+        ? (
+          <a href={u.website_url} target="_blank" rel="noopener noreferrer" className="inline-flex max-w-56 items-center gap-1.5 font-semibold text-primary hover:underline underline-offset-4">
+            <span className="truncate">{u.website_url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')}</span>
+            <ExternalLink className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+          </a>
+        )
+        : <span className="text-faint">None</span>),
+    },
+    {
+      key: 'featured',
+      header: 'On home page',
+      hideBelow: 'sm',
+      render: (u) => <Toggle checked={Boolean(u.is_featured)} onChange={() => toggleFeatured(u)} label={`Feature ${u.name} on the home page`} />,
+    },
+    { key: 'order', header: 'Order', hideBelow: 'md', align: 'right', render: (u) => u.display_order ?? 0 },
+    {
+      key: 'actions',
+      header: <span className="sr-only">Actions</span>,
+      align: 'right',
+      render: (u) => <RowActions name={u.name} onEdit={() => openDialog(u)} onDelete={() => handleDelete(u)} />,
+    },
+  ];
+
+  const logoPreview = chosenLogoUrl || (editing?.logo_url ? getFileUrl(editing.logo_url) : null);
+
+  return (
+    <div className="space-y-6">
+      <AdminPageHeader
+        title="Universities"
+        count={loading ? null : universities.length}
+        description="Institutions graduates can register from. Featured universities appear on the home page."
+        actions={<Button leadingIcon={Plus} onClick={() => openDialog()}>Add university</Button>}
+      />
+
+      <AdminSection flush>
+        <TableToolbar
+          search={search}
+          onSearch={setSearch}
+          placeholder="Search universities"
+          label="Search universities"
+          summary={!loading ? `${universities.filter((u) => u.is_featured).length} featured` : null}
+        />
+        <DataTable
+          caption="Universities"
+          columns={columns}
+          rows={visible}
+          loading={loading}
+          empty={search
+            ? { icon: Building2, title: 'No universities match', description: 'Try a different name or acronym.' }
+            : { icon: Building2, title: 'No universities yet', description: 'Add the institutions graduates studied at.', action: <Button leadingIcon={Plus} onClick={() => openDialog()}>Add university</Button> }}
+        />
+      </AdminSection>
+
+      <AdminDialog
+        open={dialogOpen}
+        onClose={closeDialog}
+        size="lg"
+        title={editing ? `Edit ${editing.acronym || editing.name}` : 'Add university'}
+        onSubmit={handleSave}
+        submitting={saving}
+        submitLabel={editing ? 'Save changes' : 'Add university'}
+      >
+        <Field label="Name" required>
+          <Input value={form.name} onChange={set('name')} required maxLength={255} />
+        </Field>
+        <div className="grid gap-5 sm:grid-cols-2">
+          <Field label="Acronym" optional>
+            <Input value={form.acronym} onChange={set('acronym')} maxLength={20} />
+          </Field>
+          <Field label="Country" optional>
+            <Input value={form.country} onChange={set('country')} />
+          </Field>
+        </div>
+        <Field label="Website" optional>
+          <Input type="url" inputMode="url" placeholder="https://" value={form.website_url} onChange={set('website_url')} />
+        </Field>
+        <Field label="Short description" optional>
+          <Textarea rows={3} value={form.short_description} onChange={set('short_description')} />
+        </Field>
+        <div className="grid items-start gap-5 sm:grid-cols-[auto_1fr]">
+          {logoPreview && (
+            <span className="flex size-20 items-center justify-center overflow-hidden rounded-panel border border-line bg-paper">
+              <img src={logoPreview} alt="Logo preview" className="size-full object-contain p-2" />
+            </span>
+          )}
+          <Field label="Logo" optional hint={editing?.logo_url ? 'Leave empty to keep the current logo.' : undefined}>
+            <FileDrop accept="image/*" file={logoFile} onSelect={setLogoFile} prompt="PNG or SVG on a transparent background" />
+          </Field>
+        </div>
+        <div className="flex flex-col gap-5 border-t border-line pt-5 sm:flex-row sm:items-end sm:justify-between">
+          <label className="flex items-center gap-3 text-body text-ink">
+            <Toggle checked={form.is_featured} onChange={(value) => setForm((f) => ({ ...f, is_featured: value }))} label="Feature on the home page" />
+            Feature on the home page
+          </label>
+          <Field label="Display order" className="sm:w-36">
+            <Input type="number" min={0} value={form.display_order} onChange={set('display_order')} />
+          </Field>
+        </div>
+      </AdminDialog>
+    </div>
+  );
 };
 
 export default AdminUniversities;

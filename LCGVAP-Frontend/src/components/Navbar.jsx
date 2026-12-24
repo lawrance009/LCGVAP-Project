@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { LogOut } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import logo from '../assets/logo.jpeg';
 import { BRAND } from '../constants/branding';
 import { Button, Container, cn } from './ui';
@@ -27,6 +28,25 @@ const mobileLinkClass = ({ isActive }) =>
     isActive ? 'border-primary bg-tint text-primary' : 'border-transparent text-ink hover:bg-tint'
   );
 
+const MotionDiv = motion.div;
+const MotionLi = motion.li;
+const EASE = [0.22, 1, 0.36, 1];
+
+// Panel unfolds from under the header; its contents follow in a short stagger.
+const panelVariants = {
+  closed: { height: 0, opacity: 0, transition: { duration: 0.22, ease: EASE, when: 'afterChildren' } },
+  open: {
+    height: 'auto',
+    opacity: 1,
+    transition: { duration: 0.32, ease: EASE, delayChildren: 0.08, staggerChildren: 0.04 },
+  },
+};
+
+const itemVariants = {
+  closed: { opacity: 0, x: -14, transition: { duration: 0.12 } },
+  open: { opacity: 1, x: 0, transition: { duration: 0.28, ease: EASE } },
+};
+
 const Navbar = ({ user, logout }) => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const navigate = useNavigate();
@@ -34,6 +54,7 @@ const Navbar = ({ user, logout }) => {
   const menuButtonRef = useRef(null);
   const menuPanelRef = useRef(null);
   const isGraduate = user?.role === 'graduate';
+  const reduceMotion = useReducedMotion();
 
   const navLinks = [
     ...publicLinks,
@@ -116,43 +137,69 @@ const Navbar = ({ user, logout }) => {
         </Button>
       </Container>
 
-      <div
-        id={menuId}
-        ref={menuPanelRef}
-        hidden={!isMobileMenuOpen}
-        className="border-t border-line bg-paper shadow-overlay lg:hidden"
-      >
-        <Container className="py-3">
-          <nav aria-label="Main">
-            <ul>
-              {navLinks.map((link) => (
-                <li key={link.path}>
-                  <NavLink to={link.path} end={link.end} className={mobileLinkClass} onClick={closeMobileMenu}>
-                    {link.name}
-                  </NavLink>
-                </li>
-              ))}
-            </ul>
-          </nav>
+      <AnimatePresence>
+        {isMobileMenuOpen && (
+          <MotionDiv
+            key="menu-scrim"
+            aria-hidden="true"
+            className="fixed inset-x-0 top-16 bottom-0 -z-10 bg-ink/30 lg:hidden"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.25 }}
+            onClick={closeMobileMenu}
+          />
+        )}
+      </AnimatePresence>
 
-          <div className="mt-3 grid gap-2 border-t border-line pt-4 pb-2">
-            {isGraduate ? (
-              <Button variant="secondary" leadingIcon={LogOut} onClick={handleLogout}>
-                Sign out
-              </Button>
-            ) : (
-              <>
-                <Button variant="accent" to="/register" onClick={closeMobileMenu}>
-                  Get verified
-                </Button>
-                <Button variant="secondary" to="/login" onClick={closeMobileMenu}>
-                  Sign in
-                </Button>
-              </>
-            )}
-          </div>
-        </Container>
-      </div>
+      <AnimatePresence initial={false}>
+        {isMobileMenuOpen && (
+          <MotionDiv
+            key="menu-panel"
+            id={menuId}
+            ref={menuPanelRef}
+            className="overflow-hidden border-t border-line bg-paper shadow-overlay lg:hidden"
+            variants={reduceMotion ? undefined : panelVariants}
+            initial={reduceMotion ? false : 'closed'}
+            animate="open"
+            exit={reduceMotion ? undefined : 'closed'}
+          >
+            <Container className="py-3">
+              <nav aria-label="Main">
+                <ul>
+                  {navLinks.map((link) => (
+                    <MotionLi key={link.path} variants={reduceMotion ? undefined : itemVariants}>
+                      <NavLink to={link.path} end={link.end} className={mobileLinkClass} onClick={closeMobileMenu}>
+                        {link.name}
+                      </NavLink>
+                    </MotionLi>
+                  ))}
+                </ul>
+              </nav>
+
+              <MotionDiv
+                className="mt-3 grid gap-2 border-t border-line pt-4 pb-2"
+                variants={reduceMotion ? undefined : itemVariants}
+              >
+                {isGraduate ? (
+                  <Button variant="secondary" leadingIcon={LogOut} onClick={handleLogout}>
+                    Sign out
+                  </Button>
+                ) : (
+                  <>
+                    <Button variant="accent" to="/register" onClick={closeMobileMenu}>
+                      Get verified
+                    </Button>
+                    <Button variant="secondary" to="/login" onClick={closeMobileMenu}>
+                      Sign in
+                    </Button>
+                  </>
+                )}
+              </MotionDiv>
+            </Container>
+          </MotionDiv>
+        )}
+      </AnimatePresence>
     </header>
   );
 };

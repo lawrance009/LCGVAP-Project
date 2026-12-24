@@ -89,30 +89,20 @@ const updateNews = async (id, data) => {
  * Get users with birthdays in the last N days
  */
 const getRecentBirthdays = async (days = 5) => {
+    // Compare month-day against each of the last N calendar days, so a
+    // Dec 30 birthday still shows on Jan 2 (day-of-year ranges break there).
     const query = `
         SELECT first_name, last_name, profile_photo, date_of_birth
         FROM users
-        WHERE 
-            to_char(date_of_birth, 'MM-DD') BETWEEN 
-            to_char(CURRENT_DATE - INTERVAL '${days} days', 'MM-DD') AND 
-            to_char(CURRENT_DATE, 'MM-DD')
+        WHERE to_char(date_of_birth, 'MM-DD') IN (
+            SELECT to_char(CURRENT_DATE - g, 'MM-DD')
+            FROM generate_series(0, $1::int) AS g
+        )
         AND role = 'graduate'
         AND is_verified = TRUE;
     `;
 
-    const advancedQuery = `
-         SELECT first_name, last_name, profile_photo, date_of_birth
-         FROM users
-         WHERE (
-             EXTRACT(DOY FROM date_of_birth) BETWEEN 
-             EXTRACT(DOY FROM CURRENT_DATE - INTERVAL '${days} days') AND 
-             EXTRACT(DOY FROM CURRENT_DATE)
-         )
-         AND role = 'graduate'
-         AND is_verified = TRUE;
-    `;
-
-    const result = await db.query(advancedQuery);
+    const result = await db.query(query, [days]);
     return result.rows;
 };
 

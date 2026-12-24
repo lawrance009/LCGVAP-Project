@@ -380,7 +380,7 @@ const rejectDegree = async (degreeId, adminId, reason) => {
     UPDATE degrees
     SET is_verified = FALSE, rejection_reason = $2, verified_by = $3,
         updated_at = CURRENT_TIMESTAMP
-    WHERE id = $1
+    WHERE id = $1 AND is_verified = FALSE AND rejection_reason IS NULL
     RETURNING *;
   `;
   const result = await pool.query(query, [degreeId, reason, adminId]);
@@ -407,6 +407,53 @@ const getPendingDegrees = async () => {
   `;
   const result = await pool.query(query);
   return result.rows;
+};
+
+// ---------------------------------------------------------------
+// LIST DEGREES BY REVIEW STATUS (Admin)
+// status: 'pending' | 'verified' | 'rejected'
+// ---------------------------------------------------------------
+const DEGREE_STATUS_FILTERS = {
+  pending: { where: 'd.is_verified = FALSE AND d.rejection_reason IS NULL', order: 'd.created_at ASC' },
+  verified: { where: 'd.is_verified = TRUE', order: 'd.verified_at DESC NULLS LAST' },
+  rejected: { where: 'd.is_verified = FALSE AND d.rejection_reason IS NOT NULL', order: 'd.updated_at DESC' },
+};
+
+const getDegreesForAdmin = async (status = 'pending', limit = 200) => {
+  const filter = DEGREE_STATUS_FILTERS[status];
+  if (!filter) throw Object.assign(new Error('Unknown degree status.'), { statusCode: 400 });
+
+  const query = `
+    SELECT
+      d.id, d.user_id, d.degree_type, d.graduation_year, d.degree_file, d.field_of_study,
+      d.is_verified, d.verified_at, d.rejection_reason, d.created_at, d.updated_at,
+      u.first_name, u.last_name, u.email, u.profile_photo,
+      uni.name AS university_name,
+      dept.name AS department_name,
+      NULLIF(TRIM(CONCAT_WS(' ', reviewer.first_name, reviewer.last_name)), '') AS reviewed_by_name
+    FROM degrees d
+    JOIN users u ON d.user_id = u.id AND u.archived_at IS NULL
+    LEFT JOIN universities uni  ON d.university_id = uni.id
+    LEFT JOIN departments  dept ON d.department_id = dept.id
+    LEFT JOIN users reviewer    ON d.verified_by   = reviewer.id
+    WHERE ${filter.where}
+    ORDER BY ${filter.order}
+    LIMIT $1;
+  `;
+  const result = await pool.query(query, [limit]);
+  return result.rows;
+};
+
+const countDegreesByStatus = async () => {
+  const { rows } = await pool.query(`
+    SELECT
+      COUNT(*) FILTER (WHERE d.is_verified = FALSE AND d.rejection_reason IS NULL)::int     AS pending,
+      COUNT(*) FILTER (WHERE d.is_verified = TRUE)::int                                    AS verified,
+      COUNT(*) FILTER (WHERE d.is_verified = FALSE AND d.rejection_reason IS NOT NULL)::int AS rejected
+    FROM degrees d
+    JOIN users u ON d.user_id = u.id AND u.archived_at IS NULL
+  `);
+  return rows[0];
 };
 
 // ---------------------------------------------------------------
@@ -458,6 +505,8 @@ module.exports = {
   verifyDegree,
   rejectDegree,
   getPendingDegrees,
+  getDegreesForAdmin,
+  countDegreesByStatus,
   updateDegree,
   deleteDegree,
   DEGREE_BADGE_DEFAULTS,

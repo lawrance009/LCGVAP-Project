@@ -1,379 +1,232 @@
-import { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
+import { useCallback, useEffect, useState } from 'react';
+import { Plus, Star } from 'lucide-react';
 import api from '../../services/api';
-import { Upload, Button, message } from 'antd';
-import { UploadOutlined } from '@ant-design/icons';
 import getFileUrl from '../../utils/getFileUrl';
+import { Avatar, Button, Field, FileDrop, Input, Select, Textarea } from '../../components/ui';
+import {
+  AdminDialog,
+  AdminPageHeader,
+  AdminSection,
+  DataTable,
+  RowActions,
+  Toggle,
+  confirmAction,
+  notifyError,
+  notifySuccess,
+} from '../../components/admin';
+import useObjectUrl from '../../components/admin/useObjectUrl';
+
+const thisYear = new Date().getFullYear();
+const emptyForm = {
+  name: '',
+  department: '',
+  university: '',
+  bio: '',
+  photo_url: '',
+  degree_type: 'Bachelor',
+  graduation_year: thisYear,
+  featured_story: '',
+  is_featured: true,
+  user_id: '',
+};
 
 const AdminGraduates = () => {
-    const [graduates, setGraduates] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [showForm, setShowForm] = useState(false);
-    const [editingId, setEditingId] = useState(null);
-    const [photoFile, setPhotoFile] = useState(null);
-    const [photoPreview, setPhotoPreview] = useState(null);
-    const [existingPhotoUrl, setExistingPhotoUrl] = useState(null);
-    const [formData, setFormData] = useState({
-        name: '',
-        department: '',
-        university: '',
-        bio: '',
-        photo_url: '',
-        degree_type: 'Bachelor',
-        graduation_year: new Date().getFullYear(),
-        featured_story: '',
-        is_featured: false,
-        user_id: ''
-    });
+  const [graduates, setGraduates] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [form, setForm] = useState(emptyForm);
+  const [photoFile, setPhotoFile] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const chosenPhotoUrl = useObjectUrl(photoFile);
 
-    useEffect(() => {
-        fetchGraduates();
-    }, []);
-
-    const fetchGraduates = async () => {
-        try {
-            setLoading(true);
-            const response = await api.get('/graduates-showcase');
-            setGraduates(response.data);
-        } catch (error) {
-            console.error('Error fetching graduates:', error);
-            alert('Error loading graduates');
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const handleInputChange = (e) => {
-        const { name, value, type, checked } = e.target;
-        setFormData({
-            ...formData,
-            [name]: type === 'checkbox' ? checked : value
-        });
-    };
-
-    const handlePhotoChange = (e) => {
-        const file = e.file;
-        if (file.type.startsWith('image/')) {
-            setPhotoFile(file);
-            setExistingPhotoUrl(null);
-            const reader = new FileReader();
-            reader.onload = (event) => {
-                setPhotoPreview(event.target.result);
-            };
-            reader.readAsDataURL(file);
-        } else {
-            message.error('Please upload an image file');
-        }
-    };
-
-    const uploadPhoto = async (file) => {
-        const formDataUpload = new FormData();
-        formDataUpload.append('file', file);
-        
-        try {
-            const response = await api.post('/upload/graduate-photo', formDataUpload);
-            return response.data.url;
-        } catch (error) {
-            console.error('Upload error:', error);
-            message.warning('Photo upload failed, but graduate can be saved');
-            return null;
-        }
-    };
-
-    const handleSubmit = async (e) => {
-        e.preventDefault();
-        if (!formData.name || !formData.department || !formData.university) {
-            alert('Please fill in required fields');
-            return;
-        }
-
-        try {
-            let photoUrl = existingPhotoUrl;
-
-            // If a new file was selected, upload it
-            if (photoFile) {
-                photoUrl = await uploadPhoto(photoFile);
-            }
-
-            const dataToSend = {
-                ...formData,
-                photo_url: photoUrl || formData.photo_url || ''
-            };
-
-            if (editingId) {
-                await api.put(`/graduates-showcase/${editingId}`, dataToSend);
-                alert('Graduate updated successfully');
-            } else {
-                await api.post('/graduates-showcase', dataToSend);
-                alert('Graduate added successfully');
-            }
-            fetchGraduates();
-            resetForm();
-        } catch (error) {
-            console.error('Error saving graduate:', error);
-            alert('Error saving graduate');
-        }
-    };
-
-    const handleEdit = (graduate) => {
-        setFormData(graduate);
-        setExistingPhotoUrl(graduate.photo_url);
-        setPhotoPreview(graduate.photo_url ? getFileUrl(graduate.photo_url) : null);
-        setPhotoFile(null);
-        setEditingId(graduate.id);
-        setShowForm(true);
-    };
-
-    const handleDelete = async (id) => {
-        if (!confirm('Are you sure you want to delete this graduate?')) {
-            return;
-        }
-
-        try {
-            await api.delete(`/graduates-showcase/${id}`);
-            alert('Graduate deleted successfully');
-            fetchGraduates();
-        } catch (error) {
-            console.error('Error deleting graduate:', error);
-            alert('Error deleting graduate');
-        }
-    };
-
-    const resetForm = () => {
-        setFormData({
-            name: '',
-            department: '',
-            university: '',
-            bio: '',
-            photo_url: '',
-            degree_type: 'Bachelor',
-            graduation_year: new Date().getFullYear(),
-            featured_story: '',
-            is_featured: false,
-            user_id: ''
-        });
-        setPhotoFile(null);
-        setPhotoPreview(null);
-        setExistingPhotoUrl(null);
-        setEditingId(null);
-        setShowForm(false);
-    };
-
-    if (loading) {
-        return <div className="p-8">Loading...</div>;
+  const load = useCallback(async () => {
+    try {
+      const { data } = await api.get('/graduates-showcase');
+      setGraduates(Array.isArray(data) ? data : []);
+    } catch (error) {
+      notifyError(error, 'Featured alumni could not be loaded.');
+    } finally {
+      setLoading(false);
     }
+  }, []);
 
-    return (
-        <div className="max-w-6xl mx-auto p-8">
-            <div className="mb-8">
-                <h1 className="text-4xl font-black text-gray-900 mb-4">Featured Graduates Management</h1>
-                <button
-                    onClick={() => setShowForm(!showForm)}
-                    className="bg-indigo-600 text-white px-6 py-3 rounded-lg hover:bg-indigo-700 font-bold transition-all"
-                >
-                    {showForm ? 'Cancel' : '+ Add Graduate'}
-                </button>
-            </div>
+  useEffect(() => { load(); }, [load]);
 
-            {showForm && (
-                <motion.div
-                    initial={{ opacity: 0, y: -20 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className="bg-gray-50 p-8 rounded-xl mb-8 border border-gray-200"
-                >
-                    <h2 className="text-2xl font-bold text-gray-900 mb-6">{editingId ? 'Edit Graduate' : 'Add New Graduate'}</h2>
-                    <form onSubmit={handleSubmit} className="space-y-4">
-                        <div className="grid md:grid-cols-2 gap-4">
-                            <div>
-                                <label className="block font-bold text-gray-700 mb-2">Name *</label>
-                                <input
-                                    type="text"
-                                    name="name"
-                                    value={formData.name}
-                                    onChange={handleInputChange}
-                                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600"
-                                    required
-                                />
-                            </div>
-                            <div>
-                                <label className="block font-bold text-gray-700 mb-2">Department *</label>
-                                <input
-                                    type="text"
-                                    name="department"
-                                    value={formData.department}
-                                    onChange={handleInputChange}
-                                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600"
-                                    required
-                                />
-                            </div>
-                            <div>
-                                <label className="block font-bold text-gray-700 mb-2">University *</label>
-                                <input
-                                    type="text"
-                                    name="university"
-                                    value={formData.university}
-                                    onChange={handleInputChange}
-                                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600"
-                                    required
-                                />
-                            </div>
-                            <div>
-                                <label className="block font-bold text-gray-700 mb-2">Degree Type</label>
-                                <select
-                                    name="degree_type"
-                                    value={formData.degree_type}
-                                    onChange={handleInputChange}
-                                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600"
-                                >
-                                    <option>Bachelor</option>
-                                    <option>Master</option>
-                                    <option>PhD</option>
-                                </select>
-                            </div>
-                            <div>
-                                <label className="block font-bold text-gray-700 mb-2">Graduation Year</label>
-                                <input
-                                    type="number"
-                                    name="graduation_year"
-                                    value={formData.graduation_year}
-                                    onChange={handleInputChange}
-                                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600"
-                                />
-                            </div>
-                            <div>
-                                <label className="block font-bold text-gray-700 mb-2">Graduate Photo</label>
-                                <Upload
-                                    maxCount={1}
-                                    beforeUpload={(file) => {
-                                        if (!file.type.startsWith('image/')) {
-                                            message.error('Please upload an image file');
-                                            return false;
-                                        }
-                                        handlePhotoChange({ file });
-                                        return false;
-                                    }}
-                                    customRequest={() => {}}
-                                    accept="image/*"
-                                    listType="picture"
-                                >
-                                    <Button icon={<UploadOutlined />}>Click to Upload Photo</Button>
-                                </Upload>
-                            </div>
+  const set = (key) => (event) => setForm((f) => ({ ...f, [key]: event.target.value }));
 
-                            {photoPreview && (
-                                <div className="col-span-2 p-3 border border-gray-300 rounded-lg">
-                                    <p className="text-sm text-gray-600 mb-2">Photo Preview:</p>
-                                    <img src={photoPreview} alt="preview" className="max-h-32 max-w-full" onError={() => setPhotoPreview(null)} />
-                                </div>
-                            )}
-                        </div>
+  const openDialog = (graduate = null) => {
+    setEditing(graduate);
+    setForm(graduate ? { ...emptyForm, ...graduate, user_id: graduate.user_id ?? '' } : emptyForm);
+    setPhotoFile(null);
+    setDialogOpen(true);
+  };
+  const closeDialog = useCallback(() => setDialogOpen(false), []);
 
-                        <div>
-                            <label className="block font-bold text-gray-700 mb-2">Bio</label>
-                            <textarea
-                                name="bio"
-                                value={formData.bio}
-                                onChange={handleInputChange}
-                                rows="3"
-                                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600 resize-none"
-                                placeholder="Short professional bio"
-                            ></textarea>
-                        </div>
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      let photoUrl = form.photo_url || '';
+      if (photoFile) {
+        const body = new FormData();
+        body.append('file', photoFile);
+        const { data } = await api.post('/upload/graduate-photo', body);
+        photoUrl = data.url;
+      }
+      const payload = {
+        ...form,
+        photo_url: photoUrl,
+        graduation_year: Number(form.graduation_year) || null,
+        user_id: form.user_id || null,
+      };
+      if (editing) await api.put(`/graduates-showcase/${editing.id}`, payload);
+      else await api.post('/graduates-showcase', payload);
+      notifySuccess(editing ? 'Profile updated' : 'Graduate added');
+      setDialogOpen(false);
+      await load();
+    } catch (error) {
+      notifyError(error, 'The profile could not be saved.');
+    } finally {
+      setSaving(false);
+    }
+  };
 
-                        <div>
-                            <label className="block font-bold text-gray-700 mb-2">Featured Story</label>
-                            <textarea
-                                name="featured_story"
-                                value={formData.featured_story}
-                                onChange={handleInputChange}
-                                rows="4"
-                                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600 resize-none"
-                                placeholder="Tell their inspiring story..."
-                            ></textarea>
-                        </div>
+  const toggleFeatured = async (graduate) => {
+    const next = !graduate.is_featured;
+    setGraduates((list) => list.map((g) => (g.id === graduate.id ? { ...g, is_featured: next } : g)));
+    try {
+      await api.put(`/graduates-showcase/${graduate.id}`, { is_featured: next });
+      notifySuccess(next ? `${graduate.name} is on the home page` : `${graduate.name} is off the home page`);
+    } catch (error) {
+      setGraduates((list) => list.map((g) => (g.id === graduate.id ? { ...g, is_featured: !next } : g)));
+      notifyError(error, 'The profile could not be updated.');
+    }
+  };
 
-                        <div className="flex items-center">
-                            <input
-                                type="checkbox"
-                                name="is_featured"
-                                checked={formData.is_featured}
-                                onChange={handleInputChange}
-                                className="w-4 h-4 text-indigo-600"
-                            />
-                            <label className="ml-3 font-bold text-gray-700">Featured on Homepage</label>
-                        </div>
+  const handleDelete = async (graduate) => {
+    const ok = await confirmAction({
+      title: `Delete ${graduate.name}'s profile?`,
+      text: 'The showcase profile is removed. Their verified record in the register is not affected.',
+      confirmText: 'Delete profile',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api.delete(`/graduates-showcase/${graduate.id}`);
+      setGraduates((list) => list.filter((g) => g.id !== graduate.id));
+      notifySuccess('Profile deleted');
+    } catch (error) {
+      notifyError(error, 'The profile could not be deleted.');
+    }
+  };
 
-                        <div className="flex gap-4 pt-4">
-                            <button
-                                type="submit"
-                                className="bg-indigo-600 text-white px-8 py-2 rounded-lg hover:bg-indigo-700 font-bold transition-all"
-                            >
-                                {editingId ? 'Update' : 'Add'}
-                            </button>
-                            <button
-                                type="button"
-                                onClick={resetForm}
-                                className="bg-gray-400 text-white px-8 py-2 rounded-lg hover:bg-gray-500 font-bold transition-all"
-                            >
-                                Cancel
-                            </button>
-                        </div>
-                    </form>
-                </motion.div>
-            )}
-
-            <div className="grid gap-6">
-                {graduates.length === 0 ? (
-                    <div className="text-center py-12 bg-gray-50 rounded-xl">
-                        <p className="text-gray-600 text-lg">No graduates added yet</p>
-                    </div>
-                ) : (
-                    graduates.map((grad) => (
-                        <motion.div
-                            key={grad.id}
-                            initial={{ opacity: 0, y: 20 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            className="bg-white p-6 rounded-xl shadow-lg border border-gray-200 hover:shadow-xl transition-all"
-                        >
-                            <div className="flex justify-between items-start mb-4">
-                                <div>
-                                    <div className="flex items-center gap-3 mb-2">
-                                        <h3 className="text-2xl font-bold text-gray-900">{grad.name}</h3>
-                                        {grad.is_featured && <span className="bg-indigo-600 text-white px-3 py-1 rounded-full text-sm font-bold">Featured</span>}
-                                    </div>
-                                    <p className="text-indigo-600 font-bold">{grad.degree_type} • {grad.graduation_year}</p>
-                                </div>
-                                <div className="flex gap-2">
-                                    <button
-                                        onClick={() => handleEdit(grad)}
-                                        className="bg-blue-500 text-white px-4 py-2 rounded-lg hover:bg-blue-600 font-bold transition-all"
-                                    >
-                                        Edit
-                                    </button>
-                                    <button
-                                        onClick={() => handleDelete(grad.id)}
-                                        className="bg-red-500 text-white px-4 py-2 rounded-lg hover:bg-red-600 font-bold transition-all"
-                                    >
-                                        Delete
-                                    </button>
-                                </div>
-                            </div>
-
-                            <div className="grid md:grid-cols-3 gap-4 text-sm text-gray-700 mb-4">
-                                <p><span className="font-bold">Department:</span> {grad.department}</p>
-                                <p><span className="font-bold">University:</span> {grad.university}</p>
-                                <p><span className="font-bold">ID:</span> {grad.id}</p>
-                            </div>
-
-                            {grad.featured_story && <p className="text-gray-700 mb-3 italic">"{grad.featured_story.substring(0, 150)}..."</p>}
-
-                            {grad.photo_url && <p className="text-gray-600 text-sm">📷 Photo: {grad.photo_url}</p>}
-                        </motion.div>
-                    ))
-                )}
-            </div>
+  const columns = [
+    {
+      key: 'graduate',
+      header: 'Graduate',
+      render: (g) => (
+        <div className="flex min-w-0 items-center gap-3">
+          <Avatar src={g.photo_url ? getFileUrl(g.photo_url) : null} name={g.name} size="sm" />
+          <div className="min-w-0">
+            <p className="truncate font-semibold">{g.name}</p>
+            <p className="max-w-64 truncate text-muted">{g.department}</p>
+          </div>
         </div>
-    );
+      ),
+    },
+    { key: 'university', header: 'University', hideBelow: 'lg', render: (g) => <span className="block max-w-60 truncate">{g.university}</span> },
+    { key: 'degree', header: 'Degree', hideBelow: 'md', render: (g) => <span className="whitespace-nowrap">{g.degree_type}{g.graduation_year ? `, ${g.graduation_year}` : ''}</span> },
+    {
+      key: 'featured',
+      header: 'On home page',
+      hideBelow: 'sm',
+      render: (g) => <Toggle checked={Boolean(g.is_featured)} onChange={() => toggleFeatured(g)} label={`Show ${g.name} on the home page`} />,
+    },
+    {
+      key: 'actions',
+      header: <span className="sr-only">Actions</span>,
+      align: 'right',
+      render: (g) => <RowActions name={g.name} onEdit={() => openDialog(g)} onDelete={() => handleDelete(g)} />,
+    },
+  ];
+
+  const photoPreview = chosenPhotoUrl || (form.photo_url ? getFileUrl(form.photo_url) : null);
+
+  return (
+    <div className="space-y-6">
+      <AdminPageHeader
+        title="Featured alumni"
+        count={loading ? null : graduates.length}
+        description="Graduate stories highlighted on the home page. Switch a profile off to hide it without deleting it."
+        actions={<Button leadingIcon={Plus} onClick={() => openDialog()}>Add graduate</Button>}
+      />
+
+      <AdminSection flush>
+        <DataTable
+          caption="Featured alumni"
+          columns={columns}
+          rows={graduates}
+          loading={loading}
+          empty={{
+            icon: Star,
+            title: 'No featured alumni yet',
+            description: 'Add a graduate story to show on the home page.',
+            action: <Button leadingIcon={Plus} onClick={() => openDialog()}>Add graduate</Button>,
+          }}
+        />
+      </AdminSection>
+
+      <AdminDialog
+        open={dialogOpen}
+        onClose={closeDialog}
+        size="lg"
+        title={editing ? `Edit ${editing.name}` : 'Add graduate'}
+        onSubmit={handleSave}
+        submitting={saving}
+        submitLabel={editing ? 'Save changes' : 'Add graduate'}
+      >
+        <div className="flex items-start gap-5">
+          <Avatar src={photoPreview} name={form.name || '?'} size="lg" />
+          <Field label="Photo" optional className="flex-1" hint={form.photo_url && !photoFile ? 'Leave empty to keep the current photo.' : undefined}>
+            <FileDrop accept="image/*" file={photoFile} onSelect={setPhotoFile} prompt="Square portrait works best" />
+          </Field>
+        </div>
+        <Field label="Full name" required>
+          <Input value={form.name} onChange={set('name')} required />
+        </Field>
+        <div className="grid gap-5 sm:grid-cols-2">
+          <Field label="University" required>
+            <Input value={form.university} onChange={set('university')} required />
+          </Field>
+          <Field label="Department" required>
+            <Input value={form.department} onChange={set('department')} required />
+          </Field>
+        </div>
+        <div className="grid gap-5 sm:grid-cols-2">
+          <Field label="Degree" required>
+            <Select value={form.degree_type} onChange={set('degree_type')}>
+              <option>Bachelor</option>
+              <option>Master</option>
+              <option>PhD</option>
+            </Select>
+          </Field>
+          <Field label="Graduation year" optional>
+            <Input type="number" min={1980} max={thisYear + 1} value={form.graduation_year ?? ''} onChange={set('graduation_year')} />
+          </Field>
+        </div>
+        <Field label="Short biography" optional>
+          <Textarea rows={3} value={form.bio || ''} onChange={set('bio')} />
+        </Field>
+        <Field label="Featured story" optional hint="A few sentences on what they have done since graduating.">
+          <Textarea rows={4} value={form.featured_story || ''} onChange={set('featured_story')} />
+        </Field>
+        <label className="flex items-center gap-3 border-t border-line pt-5 text-body text-ink">
+          <Toggle checked={Boolean(form.is_featured)} onChange={(value) => setForm((f) => ({ ...f, is_featured: value }))} label="Show on the home page" />
+          Show on the home page
+        </label>
+      </AdminDialog>
+    </div>
+  );
 };
 
 export default AdminGraduates;

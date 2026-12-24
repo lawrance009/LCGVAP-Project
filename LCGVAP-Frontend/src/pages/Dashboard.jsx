@@ -1,701 +1,435 @@
-import { createElement, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import Swal from 'sweetalert2';
-import { AnimatePresence, motion } from 'framer-motion';
-import {
-  ArrowRight,
-  BadgeCheck,
-  BookOpen,
-  Building2,
-  CalendarDays,
-  Check,
-  CheckCircle2,
-  Clock,
-  Eye,
-  FileText,
-  GraduationCap,
-  ShieldCheck,
-  Users,
-  X,
-} from 'lucide-react';
-import api, { getSignedFileUrl } from '../services/api';
+import { BadgeCheck, ChevronRight, Clock3, FileCheck2, FileText, RefreshCw, Settings2, Table2, Timer, BarChart3 } from 'lucide-react';
+import api from '../services/api';
 import getFileUrl from '../utils/getFileUrl';
+import { useAuth } from '../context/AuthContext';
+import { Avatar, Button, Skeleton, cn } from '../components/ui';
+import {
+  AdminSection,
+  DataTable,
+  StatTile,
+  confirmAction,
+  notifyError,
+  notifySuccess,
+  openProtectedFile,
+  promptReason,
+} from '../components/admin';
+import ActivityChart from '../components/admin/charts/ActivityChart';
+import BarList from '../components/admin/charts/BarList';
+import SegmentedBar from '../components/admin/charts/SegmentedBar';
+import { SERIES, formatNumber } from '../components/admin/charts/chartUtils';
+import { useAdminPrefs } from '../components/admin/adminPrefs';
 
-const MotionDiv = motion.div;
-const MotionTr = motion.tr;
-const MotionButton = motion.button;
+const fullNameOf = (user) => `${user.first_name || ''} ${user.last_name || ''}`.trim() || 'Graduate';
+const capitalise = (v) => (v ? v.charAt(0).toUpperCase() + v.slice(1).toLowerCase() : '');
+const shortDate = (value) => new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+const exactTime = (value) => new Date(value).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
-const formatNumber = (value) => new Intl.NumberFormat().format(Number(value || 0));
-
-const formatDate = (value) => {
-  if (!value) return 'Not recorded';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? 'Not recorded'
-    : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+const relativeTime = (value, now = Date.now()) => {
+  const seconds = Math.round((now - new Date(value).getTime()) / 1000);
+  if (seconds < 45) return 'just now';
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.round(hours / 24);
+  return days < 7 ? `${days} d ago` : shortDate(value);
 };
 
-const getFullName = (user) => `${user.first_name || ''} ${user.last_name || ''}`.trim() || 'Graduate';
-
-const getInitials = (user) => {
-  const first = user.first_name?.[0] || '';
-  const last = user.last_name?.[0] || '';
-  return `${first}${last}`.toUpperCase() || 'GR';
+const greeting = () => {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good morning';
+  if (hour < 18) return 'Good afternoon';
+  return 'Good evening';
 };
 
-const statStyles = {
-  amber: {
-    icon: 'bg-amber-50 text-amber-700',
-    value: 'text-amber-700',
-  },
-  indigo: {
-    icon: 'bg-indigo-50 text-indigo-700',
-    value: 'text-indigo-700',
-  },
-  slate: {
-    icon: 'bg-slate-100 text-slate-800',
-    value: 'text-slate-950',
-  },
-  blue: {
-    icon: 'bg-blue-50 text-blue-700',
-    value: 'text-blue-700',
-  },
-  red: {
-    icon: 'bg-red-50 text-red-700',
-    value: 'text-red-700',
-  },
+// Audit-log action codes in plain words.
+const ACTIONS = {
+  VERIFY: 'verified',
+  REJECT: 'rejected',
+  REJECT_AND_PURGE: 'rejected and removed',
+  ARCHIVE_GRADUATE: 'archived',
+  RESTORE_GRADUATE: 'restored',
+  UPDATE_GRADUATE: 'updated',
+  PURGE_ARCHIVED_GRADUATE: 'permanently deleted',
+  VERIFY_DEGREE: 'verified a degree for',
+  REJECT_DEGREE: 'rejected a degree for',
+  PRIVATE_FILE_ACCESS: 'opened a document of',
+  ADD_ADMIN: 'added administrator',
+  REMOVE_ADMIN: 'removed an administrator',
 };
+const describe = (a) => ACTIONS[a.action] || a.action.toLowerCase().replace(/_/g, ' ');
 
-const quickLinks = [
-  {
-    label: 'Verified Graduates',
-    description: 'Review approved alumni records',
-    path: '/patron/graduates',
-    icon: GraduationCap,
-  },
-  {
-    label: 'Degree Review',
-    description: 'Open credential submissions',
-    path: '/patron/degrees',
-    icon: FileText,
-  },
-  {
-    label: 'Universities',
-    description: 'Manage institution records',
-    path: '/patron/universities',
-    icon: Building2,
-  },
-];
+function ChartPanel({ title, description, action, children, className }) {
+  return (
+    <section className={cn('rounded-panel border border-line bg-paper', className)}>
+      <header className="flex items-start justify-between gap-4 px-5 pt-4 pb-3">
+        <div className="min-w-0">
+          <h2 className="text-body font-semibold text-ink">{title}</h2>
+          {description && <p className="text-caption text-muted">{description}</p>}
+        </div>
+        {action}
+      </header>
+      <div className="px-5 pb-5">{children}</div>
+    </section>
+  );
+}
+
+function LiveStatus({ updatedAt, refreshing, live }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => tick((n) => n + 1), 15_000);
+    return () => clearInterval(id);
+  }, []);
+  return (
+    <p className="flex items-center gap-2 text-caption text-muted" aria-live="polite">
+      <span className="relative flex size-2" aria-hidden="true">
+        {live && <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary/40 motion-reduce:hidden" />}
+        <span className={cn('relative inline-flex size-2 rounded-full', live ? 'bg-primary' : 'bg-faint')} />
+      </span>
+      {refreshing ? 'Updating' : updatedAt ? `${live ? 'Live, updated' : 'Updated'} ${relativeTime(updatedAt)}` : 'Connecting'}
+    </p>
+  );
+}
 
 const Dashboard = () => {
-  const [stats, setStats] = useState({
-    total: 0,
-    pending: 0,
-    verified: 0,
-    universities: 0,
-    departments: 0,
-  });
+  const { user } = useAuth();
+  const prefs = useAdminPrefs();
+  const show = prefs.sections;
+  const [analytics, setAnalytics] = useState(null);
   const [pendingUsers, setPendingUsers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState(null);
+  const [busyId, setBusyId] = useState(null);
+  const [activityAsTable, setActivityAsTable] = useState(prefs.activityView === 'table');
+  const inFlight = useRef(false);
 
-  useEffect(() => {
-    fetchDashboardData();
+  const load = useCallback(async ({ quiet = false } = {}) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    if (quiet) setRefreshing(true);
+    try {
+      const [analyticsRes, pendingRes] = await Promise.all([api.get('/users/stats/analytics'), api.get('/users/pending')]);
+      setAnalytics(analyticsRes.data);
+      setPendingUsers(Array.isArray(pendingRes.data) ? pendingRes.data : []);
+      setUpdatedAt(new Date());
+    } catch (error) {
+      if (!quiet) notifyError(error, 'The dashboard could not be loaded.');
+    } finally {
+      inFlight.current = false;
+      setLoading(false);
+      setRefreshing(false);
+    }
   }, []);
 
-  const pendingReviewCount = pendingUsers.length;
-  const approvalRate = useMemo(() => {
-    const total = Number(stats.total || 0);
-    if (!total) return 0;
-    return Math.min(100, Math.round((Number(stats.verified || 0) / total) * 100));
-  }, [stats.total, stats.verified]);
+  useEffect(() => { load(); }, [load]);
 
-  const statCards = useMemo(() => [
-    {
-      icon: Clock,
-      label: 'Pending Review',
-      value: pendingReviewCount,
-      tone: 'amber',
-      note: pendingReviewCount === 1 ? 'submission waiting' : 'submissions waiting',
-    },
-    {
-      icon: BadgeCheck,
-      label: 'Verified Graduates',
-      value: stats.verified,
-      tone: 'indigo',
-      note: 'approved records',
-    },
-    {
-      icon: GraduationCap,
-      label: 'Total Graduates',
-      value: stats.total,
-      tone: 'slate',
-      note: 'system records',
-    },
-    {
-      icon: Building2,
-      label: 'Universities',
-      value: stats.universities,
-      tone: 'blue',
-      note: 'institution profiles',
-    },
-    {
-      icon: BookOpen,
-      label: 'Departments',
-      value: stats.departments,
-      tone: 'red',
-      note: 'academic departments',
-    },
-  ], [pendingReviewCount, stats]);
+  // Auto-refresh at the interval chosen in Settings, only while the tab is visible,
+  // and once more on returning to the tab. Off means manual refresh only.
+  const refreshMs = prefs.refreshSeconds * 1000;
+  useEffect(() => {
+    if (!refreshMs) return undefined;
+    const id = setInterval(() => { if (document.visibilityState === 'visible') load({ quiet: true }); }, refreshMs);
+    const onVisible = () => { if (document.visibilityState === 'visible') load({ quiet: true }); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', onVisible); };
+  }, [load, refreshMs]);
 
-  async function fetchDashboardData() {
-    setLoading(true);
+  const months = (analytics?.monthly || []).slice(-prefs.monthRange);
+  const formatWhen = prefs.timeFormat === 'exact' ? exactTime : relativeTime;
 
-    try {
-      const [statsRes, pendingRes] = await Promise.all([
-        api.get('/users/stats'),
-        api.get('/users/pending'),
-      ]);
-
-      setStats({
-        total: Number(statsRes.data?.total || 0),
-        pending: Number(statsRes.data?.pending || 0),
-        verified: Number(statsRes.data?.verified || 0),
-        universities: Number(statsRes.data?.universities || 0),
-        departments: Number(statsRes.data?.departments || 0),
+  const decide = async (graduate, kind) => {
+    const name = fullNameOf(graduate);
+    let reason;
+    if (kind === 'verify') {
+      const ok = await confirmAction({ title: `Verify ${name}?`, text: 'Their record will be published on the public register.', confirmText: 'Verify graduate' });
+      if (!ok) return;
+    } else {
+      reason = await promptReason({
+        title: `Reject ${name}?`,
+        text: 'The account is removed and its sessions are ended. They can register again after fixing the issue. The reason is sent to them.',
+        label: 'Reason for rejection',
+        confirmText: 'Reject submission',
       });
-      setPendingUsers(Array.isArray(pendingRes.data) ? pendingRes.data : []);
+      if (!reason) return;
+    }
+
+    setBusyId(graduate.id);
+    try {
+      if (kind === 'verify') await api.put(`/users/${graduate.id}/verify`, {});
+      else await api.put(`/users/${graduate.id}/reject`, { reason });
+      notifySuccess(kind === 'verify' ? `${name} is now verified` : `${name}'s submission was rejected`);
+      await load({ quiet: true });
     } catch (error) {
-      console.error('Error fetching dashboard data:', error);
-      Swal.fire('Error', 'Failed to load dashboard data.', 'error');
+      notifyError(error, kind === 'verify' ? 'The graduate could not be verified.' : 'The submission could not be rejected.');
     } finally {
-      setLoading(false);
-    }
-  }
-
-  const removePendingUser = (userId) => {
-    setPendingUsers((current) => current.filter((user) => user.id !== userId));
-    setStats((current) => ({
-      ...current,
-      pending: Math.max(0, Number(current.pending || 0) - 1),
-    }));
-  };
-
-  const handleVerify = async (userId, userName) => {
-    const result = await Swal.fire({
-      title: 'Verify Graduate?',
-      text: `Are you sure you want to verify ${userName}?`,
-      icon: 'question',
-      showCancelButton: true,
-      confirmButtonColor: '#4f46e5',
-      cancelButtonColor: '#dc2626',
-      confirmButtonText: 'Yes, verify',
-    });
-
-    if (!result.isConfirmed) return;
-
-    try {
-      await api.put(`/users/${userId}/verify`, {});
-      removePendingUser(userId);
-      setStats((current) => ({
-        ...current,
-        verified: Number(current.verified || 0) + 1,
-      }));
-
-      Swal.fire('Verified', `${userName} has been verified successfully.`, 'success');
-    } catch (error) {
-      console.error('Verification failed:', error);
-      Swal.fire('Error', error.response?.data?.error || 'Failed to verify user.', 'error');
+      setBusyId(null);
     }
   };
 
-  const handleReject = async (userId, userName) => {
-    const { value: reason } = await Swal.fire({
-      title: 'Reject Graduate?',
-      text: `Please provide a reason for rejecting ${userName}:`,
-      input: 'textarea',
-      inputLabel: 'Rejection Reason',
-      inputPlaceholder: 'Type your reason here...',
-      inputAttributes: {
-        'aria-label': 'Type your reason here',
-      },
-      showCancelButton: true,
-      confirmButtonColor: '#dc2626',
-      cancelButtonColor: '#4f46e5',
-      confirmButtonText: 'Yes, reject',
-      inputValidator: (value) => {
-        if (!value) return 'You need to write a reason.';
-        if (value.trim().length < 5) return 'Rejection reason must be at least 5 characters.';
-        return undefined;
-      },
-    });
+  const s = analytics?.summary;
+  const q = analytics?.degree_queue;
+  const thisMonth = s?.verified_this_month ?? 0;
+  const lastMonth = s?.verified_last_month ?? 0;
+  const monthDelta = thisMonth - lastMonth;
 
-    if (!reason) return;
-
-    try {
-      await api.put(`/users/${userId}/reject`, { reason });
-      removePendingUser(userId);
-
-      Swal.fire(
-        'Rejected',
-        `${userName} has been rejected, all active sessions were revoked, and the account was removed. They can re-register after correcting the issue.`,
-        'success'
-      );
-    } catch (error) {
-      console.error('Rejection failed:', error);
-      Swal.fire('Error', error.response?.data?.error || 'Failed to reject user.', 'error');
-    }
-  };
-
-  const openDegreeFile = (fileUrl) => {
-    if (!fileUrl) return;
-
-    (async () => {
-      try {
-        let url = fileUrl;
-        if (!url.startsWith('http')) {
-          url = getFileUrl(fileUrl);
-        }
-        url = await getSignedFileUrl(url);
-        window.open(url, '_blank', 'noopener,noreferrer');
-      } catch (error) {
-        console.error('Failed to open degree file:', error);
-        Swal.fire('Error', 'Failed to open certificate file.', 'error');
-      }
-    })();
-  };
-
-  if (loading) {
-    return <DashboardLoading />;
-  }
+  const queueColumns = [
+    {
+      key: 'graduate',
+      header: 'Graduate',
+      render: (row) => (
+        <div className="flex min-w-0 items-center gap-3">
+          <Avatar src={row.profile_photo ? getFileUrl(row.profile_photo) : null} name={fullNameOf(row)} size="sm" />
+          <div className="min-w-0">
+            <p className="truncate font-semibold">{fullNameOf(row)}</p>
+            <p className="truncate text-muted">{row.university_name || row.email}</p>
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'degree',
+      header: 'Degree',
+      hideBelow: 'md',
+      render: (row) => <span className="whitespace-nowrap">{capitalise(row.degree_type) || 'Not recorded'}</span>,
+    },
+    {
+      key: 'waiting',
+      header: 'Waiting',
+      hideBelow: 'lg',
+      render: (row) => <span className="whitespace-nowrap text-muted">{relativeTime(row.created_at)}</span>,
+    },
+    {
+      key: 'actions',
+      header: <span className="sr-only">Actions</span>,
+      align: 'right',
+      render: (row) => (
+        <div className="flex justify-end gap-1.5">
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={!row.degree_file}
+            onClick={() => openProtectedFile(row.degree_file, 'The certificate could not be opened.')}
+            aria-label={`Open certificate for ${fullNameOf(row)}`}
+            className="px-2"
+          >
+            <FileText className="size-4" strokeWidth={1.75} aria-hidden="true" />
+          </Button>
+          <Button variant="danger-outline" size="sm" disabled={busyId === row.id} onClick={() => decide(row, 'reject')}>Reject</Button>
+          <Button size="sm" loading={busyId === row.id} onClick={() => decide(row, 'verify')}>Verify</Button>
+        </div>
+      ),
+    },
+  ];
 
   return (
     <div className="space-y-6">
-      <MotionDiv
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4, ease: 'easeOut' }}
-        className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]"
-      >
-        <section className="rounded-md bg-slate-950 p-5 text-white shadow-sm">
-          <div className="flex items-center gap-2 text-xs font-black uppercase text-indigo-200">
-            <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-            Verification Command Center
+      <header className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+        <div>
+          <h1 className="font-display text-heading font-semibold text-ink">
+            {greeting()}{user?.first_name ? `, ${user.first_name}` : ''}
+          </h1>
+          <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
+            <p className="text-caption text-muted">
+              {new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+            </p>
+            <LiveStatus updatedAt={updatedAt} refreshing={refreshing} live={Boolean(refreshMs)} />
           </div>
+        </div>
+        <div className="flex gap-2">
+          <Button variant="ghost" size="icon" to="/patron/settings" aria-label="Dashboard settings" title="Dashboard settings">
+            <Settings2 className="size-5" strokeWidth={1.75} aria-hidden="true" />
+          </Button>
+          <Button variant="secondary" leadingIcon={RefreshCw} onClick={() => load({ quiet: true })} disabled={refreshing || loading}>
+            Refresh
+          </Button>
+          <Button to="/patron/degrees" leadingIcon={FileCheck2}>Review degrees</Button>
+        </div>
+      </header>
 
-          <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-            <div className="max-w-2xl">
-              <h2 className="text-2xl font-black leading-tight sm:text-3xl">
-                Review graduate submissions with confidence.
-              </h2>
-              <p className="mt-3 text-sm leading-6 text-slate-300">
-                {pendingReviewCount > 0
-                  ? `${pendingReviewCount} graduate ${pendingReviewCount === 1 ? 'record needs' : 'records need'} a decision.`
-                  : 'No graduate record is waiting for review right now.'}
-              </p>
-            </div>
-
-            <Link
-              to="/patron/degrees"
-              className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-white px-4 text-sm font-black text-slate-950 transition-colors hover:bg-indigo-50 hover:text-indigo-800"
-            >
-              Degree Review
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </Link>
-          </div>
-        </section>
-
-        <section className="rounded-md bg-white p-5 shadow-sm ring-1 ring-slate-200">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="text-xs font-black uppercase text-slate-500">Approval Rate</p>
-              <p className="mt-2 text-3xl font-black text-slate-950">{approvalRate}%</p>
-            </div>
-            <div className="flex h-11 w-11 items-center justify-center rounded-md bg-indigo-50 text-indigo-700">
-              <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
-            </div>
-          </div>
-
-          <div className="mt-5 h-2 overflow-hidden rounded-md bg-slate-100">
-            <div
-              className="h-full rounded-md bg-indigo-600 transition-all duration-500"
-              style={{ width: `${approvalRate}%` }}
-            />
-          </div>
-
-          <p className="mt-4 text-sm font-semibold leading-6 text-slate-500">
-            {formatNumber(stats.verified)} verified out of {formatNumber(stats.total)} total graduate records.
-          </p>
-        </section>
-      </MotionDiv>
-
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        {statCards.map((card, index) => (
-          <StatCard key={card.label} {...card} delay={index * 0.05} />
-        ))}
+      {/* Headline figures */}
+      {show.figures && (
+      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+        <StatTile
+          label="Accounts awaiting review"
+          value={pendingUsers.length}
+          icon={Clock3}
+          emphasis={pendingUsers.length > 0}
+          note={pendingUsers.length ? 'Decide them below' : 'Nothing waiting'}
+          loading={loading}
+        />
+        <StatTile
+          label="Verified graduates"
+          value={s?.verified}
+          icon={BadgeCheck}
+          to="/patron/graduates"
+          note={loading ? null : `${formatNumber(thisMonth)} this month${monthDelta ? `, ${monthDelta > 0 ? '+' : ''}${monthDelta} vs last` : ''}`}
+          loading={loading}
+        />
+        <StatTile
+          label="Degrees awaiting review"
+          value={q?.pending}
+          icon={FileCheck2}
+          to="/patron/degrees"
+          emphasis={Boolean(q?.pending)}
+          note={loading ? null : `${formatNumber(q?.verified)} verified, ${formatNumber(q?.rejected)} rejected`}
+          loading={loading}
+        />
+        <StatTile
+          label="Average time to verify"
+          value={s?.avg_days_to_verify}
+          icon={Timer}
+          format={(v) => (v == null ? 'No data' : `${v < 1 ? '<1' : Math.round(v)} ${Math.round(v) === 1 ? 'day' : 'days'}`)}
+          note="Registration to approval, last 6 months"
+          loading={loading}
+        />
       </div>
+      )}
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
-        <section className="overflow-hidden rounded-md bg-white shadow-sm ring-1 ring-slate-200">
-          <div className="flex flex-col gap-3 border-b border-slate-200 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-            <div>
-              <div className="flex items-center gap-2 text-xs font-black uppercase text-indigo-700">
-                <FileText className="h-4 w-4" aria-hidden="true" />
-                Pending Verification Queue
-              </div>
-              <h2 className="mt-1 text-xl font-black text-slate-950">
-                Graduate Submissions
-              </h2>
-            </div>
+      {/* Trend + register status */}
+      {(show.activity || show.status) && (
+      <div className={cn('grid gap-4', show.activity && show.status && 'xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]')}>
+        {show.activity && (
+        <ChartPanel
+          title="Registrations and verifications"
+          description={`Graduates per month, last ${prefs.monthRange} months`}
+          action={(
+            <Button
+              variant="ghost"
+              size="sm"
+              leadingIcon={activityAsTable ? BarChart3 : Table2}
+              onClick={() => setActivityAsTable((v) => !v)}
+              aria-pressed={activityAsTable}
+            >
+              {activityAsTable ? 'Chart' : 'Table'}
+            </Button>
+          )}
+        >
+          {loading ? <Skeleton className="h-72 w-full" /> : <ActivityChart months={months} showTable={activityAsTable} />}
+        </ChartPanel>
+        )}
 
-            <span className="inline-flex h-9 items-center gap-2 rounded-md bg-amber-50 px-3 text-sm font-black text-amber-700">
-              <Clock className="h-4 w-4" aria-hidden="true" />
-              {formatNumber(pendingReviewCount)} Pending
-            </span>
-          </div>
-
-          {pendingUsers.length === 0 ? (
-            <EmptyQueue />
+        {show.status && (
+        <ChartPanel title="Register status" description="Every graduate account">
+          {loading ? (
+            <div className="space-y-3" aria-hidden="true"><Skeleton className="h-3 w-full" /><Skeleton className="h-4 w-3/4" /><Skeleton className="h-4 w-2/3" /></div>
           ) : (
             <>
-              <div className="hidden overflow-x-auto lg:block">
-                <table className="min-w-full divide-y divide-slate-200">
-                  <thead className="bg-slate-50">
-                    <tr>
-                      <TableHeader>Graduate</TableHeader>
-                      <TableHeader>Academic Details</TableHeader>
-                      <TableHeader>Submitted</TableHeader>
-                      <TableHeader>Documents</TableHeader>
-                      <TableHeader align="right">Actions</TableHeader>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200 bg-white">
-                    <AnimatePresence initial={false}>
-                      {pendingUsers.map((user) => (
-                        <QueueTableRow
-                          key={user.id}
-                          user={user}
-                          onOpenDegreeFile={openDegreeFile}
-                          onVerify={handleVerify}
-                          onReject={handleReject}
-                        />
-                      ))}
-                    </AnimatePresence>
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="divide-y divide-slate-200 lg:hidden">
-                <AnimatePresence initial={false}>
-                  {pendingUsers.map((user) => (
-                    <QueueMobileRow
-                      key={user.id}
-                      user={user}
-                      onOpenDegreeFile={openDegreeFile}
-                      onVerify={handleVerify}
-                      onReject={handleReject}
-                    />
-                  ))}
-                </AnimatePresence>
-              </div>
+              <p className="mb-4 text-headline leading-none font-semibold tracking-tight text-ink tabular-nums">
+                {formatNumber((s?.verified || 0) + (s?.pending || 0) + (s?.archived || 0))}
+                <span className="ml-2 text-caption font-normal tracking-normal text-muted">accounts</span>
+              </p>
+              <SegmentedBar
+                label="Register status"
+                parts={[
+                  { key: 'verified', label: 'Verified', value: s?.verified || 0, color: SERIES.verified },
+                  { key: 'pending', label: 'Awaiting review', value: s?.pending || 0, color: SERIES.registered },
+                  { key: 'archived', label: 'Archived', value: s?.archived || 0, color: SERIES.neutral },
+                ]}
+              />
+              <dl className="mt-5 grid grid-cols-2 gap-3 border-t border-line pt-4 text-caption">
+                <div>
+                  <dt className="text-muted">Registered this month</dt>
+                  <dd className="mt-0.5 text-title font-semibold text-ink tabular-nums">{formatNumber(s?.registered_this_month)}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted">Verified this month</dt>
+                  <dd className="mt-0.5 text-title font-semibold text-ink tabular-nums">{formatNumber(thisMonth)}</dd>
+                </div>
+              </dl>
             </>
           )}
-        </section>
+        </ChartPanel>
+        )}
+      </div>
+      )}
 
-        <aside className="space-y-4">
-          <section className="rounded-md bg-white p-5 shadow-sm ring-1 ring-slate-200">
-            <div className="mb-4 flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-md bg-slate-100 text-slate-800">
-                <Users className="h-5 w-5" aria-hidden="true" />
-              </div>
-              <div>
-                <p className="text-xs font-black uppercase text-slate-500">Queue Health</p>
-                <h2 className="text-lg font-black text-slate-950">
-                  {pendingReviewCount > 0 ? 'Review Needed' : 'Queue Clear'}
-                </h2>
-              </div>
-            </div>
+      {/* Work queue + activity */}
+      {(show.queue || show.feed) && (
+      <div className={cn('grid gap-4', show.queue && show.feed && 'xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]')}>
+        {show.queue && (
+        <AdminSection
+          title="Accounts awaiting verification"
+          description="Open the certificate, then verify or reject."
+          flush
+          className="[&_h2]:font-sans [&_h2]:text-body"
+        >
+          <DataTable
+            caption="Graduate accounts awaiting verification"
+            columns={queueColumns}
+            rows={pendingUsers}
+            loading={loading}
+            skeletonRows={3}
+            empty={{ icon: BadgeCheck, title: 'All caught up', description: 'New graduate registrations will appear here for review.' }}
+          />
+        </AdminSection>
+        )}
 
-            <div className="divide-y divide-slate-200">
-              <MetricRow label="Waiting Records" value={pendingReviewCount} />
-              <MetricRow label="Verified Records" value={stats.verified} />
-              <MetricRow label="Institutions" value={stats.universities} />
-            </div>
-          </section>
-
-          <section className="rounded-md bg-white p-5 shadow-sm ring-1 ring-slate-200">
-            <p className="mb-3 text-xs font-black uppercase text-slate-500">Quick Access</p>
-            <div className="divide-y divide-slate-200">
-              {quickLinks.map((item) => (
-                <QuickLink key={item.path} {...item} />
+        {show.feed && (
+        <ChartPanel title="Recent activity" description="Latest administrator actions">
+          {loading ? (
+            <div className="space-y-4" aria-hidden="true">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-9 w-full" />)}</div>
+          ) : analytics?.recent_activity?.length ? (
+            <ol className="relative space-y-4 before:absolute before:top-1.5 before:bottom-1.5 before:left-[3px] before:w-px before:bg-line">
+              {analytics.recent_activity.map((a) => (
+                <li key={a.id} className="relative pl-5 text-caption">
+                  <span className="absolute top-1.5 left-0 size-[7px] rounded-full border border-paper bg-line-strong" aria-hidden="true" />
+                  <p className="text-ink">
+                    <span className="font-semibold">{a.admin_name || 'An administrator'}</span>{' '}
+                    {describe(a)}{a.target_name ? <> <span className="font-semibold">{a.target_name}</span></> : null}
+                  </p>
+                  <p className="text-muted">
+                    <time dateTime={a.created_at} title={new Date(a.created_at).toLocaleString()}>{formatWhen(a.created_at)}</time>
+                  </p>
+                </li>
               ))}
-            </div>
-          </section>
-        </aside>
+            </ol>
+          ) : (
+            <p className="text-caption text-muted">Actions you take will be listed here.</p>
+          )}
+        </ChartPanel>
+        )}
       </div>
-    </div>
-  );
-};
+      )}
 
-const DashboardLoading = () => (
-  <div className="space-y-6">
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
-      <div className="h-44 animate-pulse rounded-md bg-slate-200" />
-      <div className="h-44 animate-pulse rounded-md bg-slate-200" />
-    </div>
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-      {Array.from({ length: 5 }).map((_, index) => (
-        <div key={index} className="h-36 animate-pulse rounded-md bg-slate-200" />
-      ))}
-    </div>
-    <div className="h-96 animate-pulse rounded-md bg-slate-200" />
-  </div>
-);
+      {/* Breakdowns */}
+      {(show.universities || show.degrees) && (
+      <div className={cn('grid gap-4', show.universities && show.degrees && 'lg:grid-cols-2')}>
+        {show.universities && (
+        <ChartPanel
+          title="Verified graduates by university"
+          action={<Link to="/patron/universities" className="flex items-center gap-1 text-caption font-semibold text-primary hover:underline underline-offset-4">Universities<ChevronRight className="size-3.5" aria-hidden="true" /></Link>}
+        >
+          {loading ? <Skeleton className="h-40 w-full" /> : analytics?.by_university?.length
+            ? <BarList items={analytics.by_university.map((u) => ({ label: u.label, title: u.name, count: u.count }))} unit="graduates" />
+            : <p className="text-caption text-muted">No verified graduates yet.</p>}
+        </ChartPanel>
+        )}
 
-const StatCard = ({
-  icon: Icon,
-  label,
-  value,
-  tone,
-  note,
-  delay,
-}) => {
-  const style = statStyles[tone] || statStyles.slate;
-
-  return (
-    <MotionDiv
-      initial={{ opacity: 0, y: 16 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ delay, duration: 0.35, ease: 'easeOut' }}
-      whileHover={{ y: -3 }}
-      className="rounded-md bg-white p-4 shadow-sm ring-1 ring-slate-200 transition-shadow hover:shadow-md"
-    >
-      <div className={`mb-4 flex h-10 w-10 items-center justify-center rounded-md ${style.icon}`}>
-        {createElement(Icon, {
-          className: 'h-5 w-5',
-          'aria-hidden': 'true',
-        })}
+        {show.degrees && (
+        <ChartPanel
+          title="Verified degrees by level"
+          action={<Link to="/patron/degrees" className="flex items-center gap-1 text-caption font-semibold text-primary hover:underline underline-offset-4">Degree review<ChevronRight className="size-3.5" aria-hidden="true" /></Link>}
+        >
+          {loading ? <Skeleton className="h-40 w-full" /> : analytics?.degree_mix?.length
+            ? <BarList items={analytics.degree_mix.map((d) => ({ label: capitalise(d.type) === 'Phd' ? 'PhD' : capitalise(d.type), count: d.count }))} unit="degrees" />
+            : <p className="text-caption text-muted">No verified degrees yet.</p>}
+        </ChartPanel>
+        )}
       </div>
-      <p className="text-xs font-black uppercase text-slate-500">{label}</p>
-      <p className={`mt-2 text-3xl font-black leading-none ${style.value}`}>
-        {formatNumber(value)}
-      </p>
-      <p className="mt-3 text-xs font-semibold leading-5 text-slate-500">{note}</p>
-    </MotionDiv>
-  );
-};
+      )}
 
-const TableHeader = ({ children, align = 'left' }) => (
-  <th
-    className={`px-5 py-3 text-xs font-black uppercase text-slate-500 ${
-      align === 'right' ? 'text-right' : 'text-left'
-    }`}
-    scope="col"
-  >
-    {children}
-  </th>
-);
-
-const QueueTableRow = ({
-  user,
-  onOpenDegreeFile,
-  onVerify,
-  onReject,
-}) => {
-  const fullName = getFullName(user);
-
-  return (
-    <MotionTr
-      layout
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0, x: -16 }}
-      transition={{ duration: 0.22 }}
-      className="hover:bg-slate-50"
-    >
-      <td className="px-5 py-4">
-        <GraduateIdentity user={user} />
-      </td>
-      <td className="px-5 py-4">
-        <AcademicDetails user={user} />
-      </td>
-      <td className="px-5 py-4">
-        <div className="flex items-center gap-2 text-sm font-semibold text-slate-600">
-          <CalendarDays className="h-4 w-4 text-slate-400" aria-hidden="true" />
-          {formatDate(user.created_at)}
+      {!Object.values(show).some(Boolean) && (
+        <div className="rounded-panel border border-dashed border-line-strong bg-paper px-6 py-12 text-center">
+          <p className="text-body font-semibold text-ink">Every dashboard section is hidden</p>
+          <p className="mt-1 text-caption text-muted">Choose what to show in Settings.</p>
+          <Button variant="secondary" to="/patron/settings" className="mt-4">Open settings</Button>
         </div>
-      </td>
-      <td className="px-5 py-4">
-        <DocumentButton fileUrl={user.degree_file} onOpenDegreeFile={onOpenDegreeFile} />
-      </td>
-      <td className="px-5 py-4">
-        <DecisionButtons
-          fullName={fullName}
-          userId={user.id}
-          onVerify={onVerify}
-          onReject={onReject}
-          compact
-        />
-      </td>
-    </MotionTr>
+      )}
+    </div>
   );
 };
-
-const QueueMobileRow = ({
-  user,
-  onOpenDegreeFile,
-  onVerify,
-  onReject,
-}) => {
-  const fullName = getFullName(user);
-
-  return (
-    <MotionDiv
-      layout
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, x: -16 }}
-      transition={{ duration: 0.22 }}
-      className="p-4"
-    >
-      <GraduateIdentity user={user} />
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        <AcademicDetails user={user} />
-        <div className="text-sm font-semibold text-slate-600">
-          <p className="mb-1 text-xs font-black uppercase text-slate-400">Submitted</p>
-          {formatDate(user.created_at)}
-        </div>
-      </div>
-      <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <DocumentButton fileUrl={user.degree_file} onOpenDegreeFile={onOpenDegreeFile} />
-        <DecisionButtons
-          fullName={fullName}
-          userId={user.id}
-          onVerify={onVerify}
-          onReject={onReject}
-        />
-      </div>
-    </MotionDiv>
-  );
-};
-
-const GraduateIdentity = ({ user }) => (
-  <div className="flex min-w-0 items-center gap-3">
-    {user.profile_photo ? (
-      <img
-        className="h-11 w-11 flex-shrink-0 rounded-md object-cover"
-        src={getFileUrl(user.profile_photo)}
-        alt=""
-      />
-    ) : (
-      <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-md bg-indigo-50 text-sm font-black text-indigo-700">
-        {getInitials(user)}
-      </div>
-    )}
-    <div className="min-w-0">
-      <p className="truncate text-sm font-black text-slate-950">{getFullName(user)}</p>
-      <p className="truncate text-sm font-semibold text-slate-500">{user.email || 'No email recorded'}</p>
-    </div>
-  </div>
-);
-
-const AcademicDetails = ({ user }) => (
-  <div className="min-w-0">
-    <p className="truncate text-sm font-black text-slate-950">{user.degree_type || 'Degree not recorded'}</p>
-    <p className="truncate text-sm font-semibold text-slate-600">
-      {user.department_name || 'Department not recorded'}
-    </p>
-    <p className="truncate text-xs font-semibold text-slate-400">
-      {user.university_name || 'University not recorded'}
-    </p>
-  </div>
-);
-
-const DocumentButton = ({ fileUrl, onOpenDegreeFile }) => (
-  <MotionButton
-    type="button"
-    onClick={() => onOpenDegreeFile(fileUrl)}
-    disabled={!fileUrl}
-    whileHover={fileUrl ? { y: -1 } : undefined}
-    whileTap={fileUrl ? { scale: 0.98 } : undefined}
-    className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-slate-100 px-3 text-sm font-black text-slate-700 transition-colors hover:bg-indigo-50 hover:text-indigo-800 disabled:cursor-not-allowed disabled:text-slate-400 disabled:hover:bg-slate-100"
-  >
-    <Eye className="h-4 w-4" aria-hidden="true" />
-    Certificate
-  </MotionButton>
-);
-
-const DecisionButtons = ({
-  fullName,
-  userId,
-  onVerify,
-  onReject,
-  compact = false,
-}) => (
-  <div className={`flex gap-2 ${compact ? 'justify-end' : 'sm:justify-end'}`}>
-    <MotionButton
-      type="button"
-      onClick={() => onVerify(userId, fullName)}
-      whileHover={{ y: -1 }}
-      whileTap={{ scale: 0.98 }}
-      className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-indigo-600 px-3 text-sm font-black text-white transition-colors hover:bg-indigo-700"
-    >
-      <Check className="h-4 w-4" aria-hidden="true" />
-      Verify
-    </MotionButton>
-    <MotionButton
-      type="button"
-      onClick={() => onReject(userId, fullName)}
-      whileHover={{ y: -1 }}
-      whileTap={{ scale: 0.98 }}
-      className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-red-600 px-3 text-sm font-black text-white transition-colors hover:bg-red-700"
-    >
-      <X className="h-4 w-4" aria-hidden="true" />
-      Reject
-    </MotionButton>
-  </div>
-);
-
-const EmptyQueue = () => (
-  <div className="px-5 py-14 text-center">
-    <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-md bg-indigo-50 text-indigo-700">
-      <CheckCircle2 className="h-6 w-6" aria-hidden="true" />
-    </div>
-    <h3 className="text-lg font-black text-slate-950">Verification queue is clear</h3>
-    <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-500">
-      New graduate submissions will appear here when they are ready for admin review.
-    </p>
-  </div>
-);
-
-const MetricRow = ({ label, value }) => (
-  <div className="flex items-center justify-between gap-4 py-3">
-    <span className="text-sm font-semibold text-slate-500">{label}</span>
-    <span className="text-sm font-black text-slate-950">{formatNumber(value)}</span>
-  </div>
-);
-
-const QuickLink = ({
-  label,
-  description,
-  path,
-  icon: Icon,
-}) => (
-  <Link
-    to={path}
-    className="flex items-center gap-3 py-3 transition-colors hover:text-indigo-700"
-  >
-    <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-md bg-slate-100 text-slate-700">
-      {createElement(Icon, {
-        className: 'h-4 w-4',
-        'aria-hidden': 'true',
-      })}
-    </span>
-    <span className="min-w-0 flex-1">
-      <span className="block truncate text-sm font-black text-slate-950">{label}</span>
-      <span className="block truncate text-xs font-semibold text-slate-500">{description}</span>
-    </span>
-    <ArrowRight className="h-4 w-4 flex-shrink-0 text-slate-400" aria-hidden="true" />
-  </Link>
-);
 
 export default Dashboard;

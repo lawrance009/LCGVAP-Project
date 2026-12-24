@@ -1,4 +1,5 @@
 const FAQModel = require('../models/faqModel');
+const logger = require('../utils/logger');
 
 class FAQController {
     // Get all published FAQs (public - for homepage)
@@ -7,7 +8,7 @@ class FAQController {
             const faqs = await FAQModel.getAllPublished();
             res.json(faqs);
         } catch (error) {
-            console.error('Error fetching FAQs:', error);
+            logger.error('Error fetching FAQs', { error: error?.message || String(error) });
             res.status(500).json({ message: 'Error fetching FAQs' });
         }
     }
@@ -28,7 +29,7 @@ class FAQController {
             const faqs = await FAQModel.getAll(filters);
             res.json(faqs);
         } catch (error) {
-            console.error('Error fetching FAQs:', error);
+            logger.error('Error fetching FAQs', { error: error?.message || String(error) });
             res.status(500).json({ message: 'Error fetching FAQs' });
         }
     }
@@ -46,7 +47,7 @@ class FAQController {
             
             res.json(faq);
         } catch (error) {
-            console.error('Error fetching FAQ:', error);
+            logger.error('Error fetching FAQ', { error: error?.message || String(error) });
             res.status(500).json({ message: 'Error fetching FAQ' });
         }
     }
@@ -68,7 +69,7 @@ class FAQController {
 
             res.status(201).json({ message: 'Question submitted successfully', faq });
         } catch (error) {
-            console.error('Error submitting question:', error);
+            logger.error('Error submitting question', { error: error?.message || String(error) });
             res.status(500).json({ message: 'Error submitting question' });
         }
     }
@@ -95,7 +96,7 @@ class FAQController {
 
             res.json({ message: 'FAQ answered', faq });
         } catch (error) {
-            console.error('Error answering FAQ:', error);
+            logger.error('Error answering FAQ', { error: error?.message || String(error) });
             res.status(500).json({ message: 'Error answering FAQ' });
         }
     }
@@ -114,7 +115,7 @@ class FAQController {
 
             res.json({ message: 'FAQ updated', faq });
         } catch (error) {
-            console.error('Error updating FAQ:', error);
+            logger.error('Error updating FAQ', { error: error?.message || String(error) });
             res.status(500).json({ message: 'Error updating FAQ' });
         }
     }
@@ -131,7 +132,7 @@ class FAQController {
 
             res.json({ message: 'FAQ deleted', faq });
         } catch (error) {
-            console.error('Error deleting FAQ:', error);
+            logger.error('Error deleting FAQ', { error: error?.message || String(error) });
             res.status(500).json({ message: 'Error deleting FAQ' });
         }
     }
@@ -148,7 +149,7 @@ class FAQController {
 
             res.json({ message: 'Marked as helpful', faq });
         } catch (error) {
-            console.error('Error marking as helpful:', error);
+            logger.error('Error marking as helpful', { error: error?.message || String(error) });
             res.status(500).json({ message: 'Error marking as helpful' });
         }
     }

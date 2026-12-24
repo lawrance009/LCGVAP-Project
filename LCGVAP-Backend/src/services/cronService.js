@@ -2,18 +2,19 @@ const cron = require('node-cron');
 const newsModel = require('../models/newsModel');
 const emailService = require('../utils/emailService');
 const BRAND = require('../constants/branding');
+const logger = require('../utils/logger');
 
 const checkBirthdays = async () => {
-  console.log('Running Birthday Check...');
+  logger.info('Running Birthday Check...');
   try {
     const celebrants = await newsModel.getTodaysBirthdays();
 
     if (celebrants.length === 0) {
-      console.log('No birthdays today.');
+      logger.info('No birthdays today.');
       return;
     }
 
-    console.log(`Found ${celebrants.length} birthdays today! Sending emails...`);
+    logger.info(`Found ${celebrants.length} birthdays today! Sending emails...`);
 
     // Get Total Verified Count for "1 of X Verified Graduates"
     // We can fetch this from dashboard stats or just a simple query
@@ -130,13 +131,13 @@ const checkBirthdays = async () => {
 
       try {
         await emailService.sendEmail(user.email, subject, text, htmlContent);
-        console.log(`Birthday email sent to ${user.email}`);
+        logger.info(`Birthday email sent to ${user.email}`);
       } catch (emailErr) {
-        console.error(`Failed to send birthday email to ${user.email}:`, emailErr);
+        logger.error(`Failed to send birthday email to ${user.email}`, { error: emailErr?.message || String(emailErr) });
       }
     }
   } catch (error) {
-    console.error('Error in birthday check:', error);
+    logger.error('Error in birthday check', { error: error?.message || String(error) });
   }
 };
 
@@ -144,11 +145,11 @@ const initCronJobs = () => {
   // Run at 9:00 AM every day
   // Cron syntax: Minute Hour Day Month DayOfWeek
   cron.schedule('0 9 * * *', async () => {
-    console.log('Running Daily Birthday Cron Job...');
+    logger.info('Running Daily Birthday Cron Job...');
     await checkBirthdays();
   });
 
-  console.log('✅ Cron Service Initialized (Daily 9:00 AM check)');
+  logger.info('✅ Cron Service Initialized (Daily 9:00 AM check)');
 };
 
 module.exports = { initCronJobs, checkBirthdays };

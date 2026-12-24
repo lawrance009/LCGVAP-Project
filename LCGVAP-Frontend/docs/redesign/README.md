@@ -31,5 +31,5 @@ This folder is the single source of truth for the redesign. Read it before touch
 | 2 | Public shell and Home | Done |
 | 3 | Directory, profiles, News, Leadership, About | Done |
 | 4 | Auth, registration wizard, member area, assistant chat | Done, awaiting review |
-| 5 | Admin shell and admin pages | Planned |
+| 5 | Admin shell and admin pages | Done (2026-11-26) |
 | 6 | Hardening: accessibility, legacy cleanup, token enforcement | Planned |

@@ -54,7 +54,7 @@ export default function UniversitiesSection() {
           </div>
         </div>
 
-        <ul
+        <ul data-no-reveal
           ref={listRef}
           aria-busy={loading || undefined}
           className="mt-12 flex flex-wrap justify-center gap-y-12 border-t border-line pt-12 lg:flex-nowrap lg:divide-x lg:divide-line"
